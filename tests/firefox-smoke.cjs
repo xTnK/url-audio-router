@@ -169,18 +169,23 @@ async function run() {
   );
   result = await status();
   assert.equal(result.kind, "authorization");
-  await evaluate(
-    'const tabs=await browser.tabs.query({url:"https://localhost/*"}); return await browser.tabs.sendMessage(tabs[0].id,{type:"choose-output"},{frameId:0});',
-  );
-  await driver.switchTo().window(siteHandle);
-  assert.equal(
-    await driver.executeScript(
-      'return [...document.querySelectorAll("div")].some(e=>e.style.zIndex==="2147483647")',
+  const selectDevice = await driver.wait(
+    until.elementLocated(
+      By.xpath('//button[normalize-space()="Select real device"]'),
     ),
-    true,
+    10000,
+  );
+  await selectDevice.click();
+  await driver.switchTo().window(siteHandle);
+  await driver.wait(
+    () =>
+      driver.executeScript(
+        'return [...document.querySelectorAll("div")].some(e=>e.style.zIndex==="2147483647")',
+      ),
+    10000,
   );
   console.log(
-    "PASS: missing per-origin authorization and in-page output selector",
+    "PASS: options-page Select real device opens the picker on the matching website",
   );
   await driver.switchTo().window(controlHandle);
   c.enabled = false;

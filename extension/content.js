@@ -191,7 +191,7 @@
     const note = document.createElement("p");
     note.className = "muted";
     note.textContent =
-      "Your choice stays on this computer. No microphone access is requested.";
+      "The output name is a label. Select your actual speaker below; it must already be connected to this PC. No microphone access is requested.";
     button.onclick = async () => {
       try {
         if (!supported)
@@ -218,7 +218,7 @@
         await requestRefresh();
         note.textContent =
           status.kind === "routed"
-            ? "Saved. This website will use your selected output when Firefox permits it."
+            ? `Saved: “${output.name}” uses ${device.label || "the selected device"} on ${location.hostname}.`
             : status.message;
         button.textContent = "Choose another device";
       } catch (error) {
@@ -245,7 +245,7 @@
           return requestRefresh().then(() => true);
         });
     if (message.type === "status")
-      return requestRefresh().then(() => ({
+      return ready.then(requestRefresh).then(() => ({
         ...status,
         rule: selected?.rule || null,
         origin: location.origin,
@@ -254,11 +254,7 @@
             ?.name || "System default",
       }));
     if (message.type === "choose-output") {
-      try {
-        return Promise.resolve(showPicker());
-      } catch (error) {
-        return Promise.reject(error);
-      }
+      return ready.then(requestRefresh).then(showPicker);
     }
   });
   browser.storage.onChanged.addListener((changes, area) => {
@@ -301,7 +297,7 @@
       requestRefresh();
     }
   }, 5000);
-  load().catch(() => {
+  const ready = load().catch(() => {
     status = {
       kind: "error",
       message: "Unable to load settings. Reload this page.",

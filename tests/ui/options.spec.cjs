@@ -29,10 +29,18 @@ async function setup(page) {
     };
     const listeners = [],
       allowed = new Set();
+    window.mockRouting = { tabs: [], actions: [] };
     window.browser = {
       runtime: {
         sendMessage: async (message) => {
           if (message.type === "get-config") return structuredClone(config);
+          if (message.type === "prepare-tab") {
+            mockRouting.actions.push({
+              action: "prepare",
+              tabId: message.tabId,
+            });
+            return true;
+          }
           if (message.type === "save-config") {
             config = structuredClone(message.config);
             listeners.forEach((fn) =>
@@ -43,6 +51,23 @@ async function setup(page) {
         },
       },
       storage: { onChanged: { addListener: (fn) => listeners.push(fn) } },
+      tabs: {
+        query: async () => structuredClone(mockRouting.tabs),
+        sendMessage: async (tabId, message) => {
+          mockRouting.actions.push({ action: message.type, tabId });
+          return true;
+        },
+        update: async (tabId) => {
+          mockRouting.actions.push({ action: "activate", tabId });
+          return true;
+        },
+      },
+      windows: {
+        update: async (windowId) => {
+          mockRouting.actions.push({ action: "focus", windowId });
+          return true;
+        },
+      },
       permissions: {
         contains: async ({ origins }) =>
           origins.every((origin) => allowed.has(origin)),
@@ -144,13 +169,69 @@ test("invalid patterns and imports cannot replace good settings", async ({
   await page.getByRole("button", { name: "Import rules", exact: true }).click();
   await expect(page.locator("#notice")).toContainText("Check Replace");
   await page.locator("#replace-confirm").check();
-  await page
-    .locator("#import-file")
-    .setInputFiles({
-      name: "bad.json",
-      mimeType: "application/json",
-      buffer: Buffer.from('{"schema":99}'),
-    });
+  await page.locator("#import-file").setInputFiles({
+    name: "bad.json",
+    mimeType: "application/json",
+    buffer: Buffer.from('{"schema":99}'),
+  });
   await expect(page.locator("#notice")).toContainText("Import failed");
   await expect(page.locator("#rule-count")).toHaveText("0 rules");
+});
+test("a SONOS label stays unassigned until a real device is selected on its website", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.getByLabel("Output name").fill("SONOS");
+  await page.getByRole("button", { name: "Add output", exact: true }).click();
+  await expect(page.locator("#outputs")).toContainText(
+    "Awaiting device selection",
+  );
+  await addRule(page, "YouTube", "https://*.youtube.com/*", "SONOS");
+  await expect(page.locator("#rules")).toContainText(
+    "no saved device selection",
+  );
+  await page
+    .getByRole("button", { name: "Select real device", exact: true })
+    .click();
+  await expect(page.locator("#notice")).toContainText(
+    "Open a page matching this rule",
+  );
+  await page.evaluate(() => {
+    mockRouting.tabs = [
+      {
+        id: 42,
+        windowId: 7,
+        url: "https://www.youtube.com/watch?v=demo",
+        active: false,
+      },
+    ];
+  });
+  await page
+    .getByRole("button", { name: "Select real device", exact: true })
+    .click();
+  await expect(page.locator("#notice")).toContainText(
+    "Continue on the website",
+  );
+  expect(await page.evaluate(() => mockRouting.actions)).toEqual([
+    { action: "prepare", tabId: 42 },
+    { action: "choose-output", tabId: 42 },
+    { action: "activate", tabId: 42 },
+    { action: "focus", windowId: 7 },
+  ]);
+  await page.evaluate(async () => {
+    const config = await browser.runtime.sendMessage({ type: "get-config" });
+    config.grants["https://www.youtube.com"] = {
+      [config.outputs[0].id]: {
+        deviceId: "real-device-id",
+        label: "SONOS Move Stereo",
+      },
+    };
+    await browser.runtime.sendMessage({ type: "save-config", config });
+  });
+  await expect(page.locator("#outputs")).toContainText(
+    "SONOS Move Stereo on www.youtube.com",
+  );
+  await expect(page.locator("#rules")).toContainText(
+    "Saved selections: SONOS Move Stereo",
+  );
 });

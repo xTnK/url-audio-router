@@ -14,12 +14,14 @@ Requires **Firefox Desktop 140 or newer**. No Windows service or native companio
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
 3. Click **Load Temporary Add-on…** and select `extension/manifest.json` in the repository (or `manifest.json` in an extracted extension package).
 4. Open the extension's toolbar menu and choose **Manage rules**. If the icon is hidden, find it under Firefox's Extensions puzzle-piece menu and pin it.
-5. Add an output name, such as **Living room speaker**.
+5. Add an output name, such as **Living room speaker**. This is a label; it is not yet assigned to a physical device. It will show **Awaiting device selection**.
 6. Add a rule: name **YouTube**, pattern `https://*.youtube.com/*`, output **Living room speaker**. Click **Save rule & allow website**, and grant Firefox's website-access request.
-7. Open or reload YouTube. Click the extension icon → **Choose output on this site**.
+7. Open or reload YouTube. Return to Manage rules and click **Select real device** beside your rule. It takes you to the matching open website and shows the picker panel. Alternatively, click the extension icon on YouTube → **Choose output on this site**.
 8. Click **Choose device in Firefox** in the panel on the page. Select your speaker in Firefox's native dialog, using its remember option if offered.
 
 The extension saves the selected device for that website and reapplies it to matching media. Leave Firefox's Windows output on your usual device so unmatched sites such as X continue to use it.
+
+Typing **SONOS** does not discover or connect a speaker. Connect the speaker to this PC first and confirm it is available under **Windows Settings → System → Sound → Output**. Then select it in Firefox's device picker. A Sonos speaker available only through Spotify's direct-control device menu is a different connection method; this extension cannot cast browser audio to it over that connection. The editor shows saved hardware selections separately from the label you typed; a saved selection does not prove the device is currently connected.
 
 **A temporary add-on unloads when Firefox closes.** Use **Export rules** before removing or reloading a temporary installation; development reloads can reset temporary-extension storage. For a permanent installation in standard Firefox, obtain a Mozilla-signed XPI. A public GitHub repository or unsigned ZIP alone does not provide a permanent Firefox installation. See [docs/RELEASING.md](docs/RELEASING.md).
 

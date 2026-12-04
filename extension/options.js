@@ -46,6 +46,46 @@ function resetForm() {
   $("form-title").textContent = "Add a rule";
   $("cancel-edit").hidden = true;
 }
+async function selectRealDevice(ruleId) {
+  const rule = state.rules.find((item) => item.id === ruleId);
+  if (!state.enabled || !rule?.enabled)
+    throw new Error(
+      "Enable routing and this rule before selecting its device.",
+    );
+  const candidates = await browser.tabs.query({
+    url: [UARCore.parsePattern(rule.pattern).permission],
+  });
+  const matching = candidates.filter((tab) =>
+    UARCore.matches(rule.pattern, tab.url || ""),
+  );
+  const tab = matching
+    .filter((item) => UARCore.ruleFor(state, item.url)?.id === rule.id)
+    .sort(
+      (a, b) =>
+        Number(b.active) - Number(a.active) ||
+        (b.lastAccessed || 0) - (a.lastAccessed || 0),
+    )[0];
+  if (!tab) {
+    if (matching.length)
+      throw new Error(
+        "An earlier rule takes priority on the matching open page. Move this rule above it, then try again.",
+      );
+    throw new Error(
+      "Open a page matching this rule in a Firefox tab, then click Select real device again. You can also open the extension icon on that page and choose its output there.",
+    );
+  }
+  await browser.runtime.sendMessage({ type: "prepare-tab", tabId: tab.id });
+  await browser.tabs.sendMessage(
+    tab.id,
+    { type: "choose-output" },
+    { frameId: 0 },
+  );
+  await browser.tabs.update(tab.id, { active: true });
+  await browser.windows.update(tab.windowId, { focused: true });
+  notice(
+    "Continue on the website: click Choose device in Firefox and select your real speaker.",
+  );
+}
 async function render() {
   const revision = ++renderRevision;
   const permissions = await Promise.all(
@@ -76,8 +116,22 @@ async function render() {
     row.className = "row between rule";
     const name = document.createElement("strong");
     name.textContent = output.name;
+    const details = document.createElement("div");
+    const assigned = Object.entries(state.grants).flatMap(([origin, grants]) =>
+      grants[output.id]?.deviceId
+        ? [
+            `${grants[output.id].label || "Selected device"} on ${new URL(origin).hostname}`,
+          ]
+        : [],
+    );
+    const deviceStatus = document.createElement("div");
+    deviceStatus.className = "muted subtle";
+    deviceStatus.textContent = assigned.length
+      ? `Saved device selections: ${assigned.join("; ")}`
+      : "Awaiting device selection. Select a real device beside a URL rule below.";
+    details.append(name, deviceStatus);
     row.append(
-      name,
+      details,
       button(
         "Remove",
         async () => {
@@ -115,9 +169,34 @@ async function render() {
     const destination = document.createElement("p");
     destination.className = "muted subtle";
     destination.textContent = `→ ${state.outputs.find((item) => item.id === rule.outputId)?.name || "System default"}${rule.enabled ? "" : " · Disabled"}`;
-    info.append(title, path, destination);
+    const setupStatus = document.createElement("p");
+    setupStatus.className = "subtle";
+    const saved = Object.entries(state.grants).filter(
+      ([origin, grants]) =>
+        grants[rule.outputId]?.deviceId &&
+        UARCore.matches(
+          UARCore.parsePattern(rule.pattern).permission,
+          `${origin}/`,
+        ),
+    );
+    setupStatus.textContent =
+      rule.outputId === "default"
+        ? "Uses the system default; no device selection required."
+        : saved.length
+          ? `Saved selections: ${saved.map(([origin, grants]) => `${grants[rule.outputId].label || "Selected device"} on ${new URL(origin).hostname}`).join("; ")}. Other matching websites need their own device selection.`
+          : "Setup required: select a real device on a matching website. This rule has no saved device selection yet.";
+    info.append(title, path, destination, setupStatus);
     const controls = document.createElement("div");
     controls.className = "row";
+    if (rule.outputId !== "default" && permissions[index]) {
+      const selectDevice = button(
+        "Select real device",
+        () => selectRealDevice(rule.id),
+        "primary",
+      );
+      selectDevice.disabled = !state.enabled || !rule.enabled;
+      controls.append(selectDevice);
+    }
     controls.append(
       button("Edit", () => {
         $("rule-id").value = rule.id;
@@ -202,7 +281,7 @@ $("output-form").addEventListener("submit", async (event) => {
     $("output-form").reset();
     $("rule-output").value = output.id;
     notice(
-      "Output added. Create a URL rule, then select the device on that website.",
+      "Output label saved. Create a URL rule, then click Select real device beside it to assign your speaker.",
     );
   } catch (error) {
     notice(error.message, true);
@@ -232,7 +311,9 @@ $("rule-form").addEventListener("submit", async (event) => {
     resetForm();
     notice(
       allowed
-        ? "Rule saved. Open the website and use the extension icon to choose its output."
+        ? rule.outputId === "default"
+          ? "Rule saved. Matching pages will use the system default output."
+          : "Rule saved. Setup required: open a matching website tab, then click Select real device beside this rule."
         : "Rule saved, but website access was denied. Click Allow website beside the rule to activate it.",
       !allowed,
     );
