@@ -1,0 +1,24 @@
+{
+  "name": "url-audio-router",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Local-first Firefox audio routing with ordered URL rules.",
+  "license": "MIT",
+  "scripts": {
+    "test": "node --test tests/core.test.cjs tests/router.test.cjs tests/background.test.cjs",
+    "lint": "web-ext lint --source-dir extension --warnings-as-errors",
+    "build": "web-ext build --source-dir extension --artifacts-dir dist --overwrite-dest",
+    "start": "web-ext run --source-dir extension --firefox \"C:/Program Files/Mozilla Firefox/firefox.exe\"",
+    "test:ui": "playwright test",
+    "test:firefox": "node tests/firefox-smoke.cjs",
+    "check": "npm test && npm run lint && npm run test:ui && npm run build"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.65.2",
+    "selenium-webdriver": "4.27.0",
+    "web-ext": "9.2.0"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

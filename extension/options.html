@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>URL Audio Router · Rules</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <main>
+      <header class="header">
+        <div>
+          <div class="brand">
+            <img src="icons/router.svg" alt="" /><span class="eyebrow"
+              >URL Audio Router</span
+            >
+          </div>
+          <h1>The right sound.<br />The right place.</h1>
+          <p class="muted">
+            Choose where each website plays. Your rules stay on this computer.
+          </p>
+        </div>
+        <label class="inline-label"
+          ><input type="checkbox" id="enabled" /> Routing enabled</label
+        >
+      </header>
+      <div id="notice" class="notice" role="status" aria-live="polite"></div>
+      <section class="card">
+        <div class="row between">
+          <div>
+            <h2>Your outputs</h2>
+            <p class="muted">
+              Give a speaker or headset a name. You will select its actual
+              device on each website.
+            </p>
+          </div>
+          <span class="pill">No microphone access</span>
+        </div>
+        <form id="output-form" class="row">
+          <label class="grow" for="output-name"
+            >Output name<input
+              id="output-name"
+              placeholder="Living room speaker"
+              maxlength="100"
+              required /></label
+          ><button type="submit">Add output</button>
+        </form>
+        <div id="outputs"></div>
+      </section>
+      <section class="card">
+        <h2 id="form-title">Add a rule</h2>
+        <p class="muted">
+          Use * for any characters in the path. Rules are checked from top to
+          bottom.
+        </p>
+        <form id="rule-form" class="stack">
+          <input type="hidden" id="rule-id" />
+          <div class="grid">
+            <label for="rule-name"
+              >Name<input
+                id="rule-name"
+                maxlength="100"
+                placeholder="YouTube on speakers"
+                required
+            /></label>
+            <div>
+              <label for="rule-output">Output</label
+              ><select id="rule-output"></select>
+            </div>
+          </div>
+          <label for="rule-pattern"
+            >URL pattern<input
+              id="rule-pattern"
+              placeholder="https://*.youtube.com/*"
+              maxlength="2048"
+              required
+              spellcheck="false" /></label
+          ><small
+            >Examples: https://*.youtube.com/* · https://example.com/music/*<br />HTTPS
+            only. A *.hostname also matches the hostname itself. URL fragments
+            (#…) are ignored.</small
+          >
+          <div class="row">
+            <button class="primary" type="submit" id="save-rule">
+              Save rule &amp; allow website</button
+            ><button type="button" id="cancel-edit" hidden>Cancel edit</button>
+          </div>
+        </form>
+      </section>
+      <section class="card">
+        <div class="row between">
+          <div>
+            <h2>Routing rules</h2>
+            <p class="muted">
+              First enabled match wins. With no match, the website keeps its own
+              output.
+            </p>
+          </div>
+          <span class="pill" id="rule-count">0 rules</span>
+        </div>
+        <div id="rules"></div>
+      </section>
+      <div class="grid">
+        <section class="card">
+          <h2>Test a URL</h2>
+          <form id="test-form" class="stack">
+            <label for="test-url"
+              >Page URL<input
+                id="test-url"
+                type="url"
+                placeholder="https://www.youtube.com/watch?v=…"
+                required /></label
+            ><button type="submit">Find matching rule</button>
+          </form>
+          <p id="test-result" role="status"></p>
+        </section>
+        <section class="card">
+          <h2>Backup &amp; restore</h2>
+          <p class="muted">
+            Export rule names and output names. Device permissions stay here;
+            authorize devices again after importing.
+          </p>
+          <div class="row">
+            <button id="export" type="button">Export rules</button
+            ><button id="import" type="button">Import rules</button
+            ><input
+              id="import-file"
+              type="file"
+              accept="application/json,.json"
+              hidden
+            />
+          </div>
+          <label class="inline-label" style="margin-top: 16px"
+            ><input type="checkbox" id="replace-confirm" /> Replace current
+            settings when importing</label
+          >
+        </section>
+      </div>
+      <section class="card">
+        <h2>One last step on each site</h2>
+        <p class="muted">
+          Open your website, click the extension icon, then
+          <strong>Choose output on this site</strong>. Click the button that
+          appears on the page and select the device in Firefox. After that, the
+          rule is reapplied automatically when Firefox permits it.
+        </p>
+        <p class="subtle muted">
+          Supports audio and video elements in the main page and open shadow
+          roots. Embedded players in frames and Web Audio are outside this first
+          release. Firefox can require device authorization again after
+          permission changes or a restart.
+        </p>
+      </section>
+      <footer class="footer">
+        Open source · MIT license · No analytics, accounts, or external
+        services.
+      </footer>
+    </main>
+    <script src="core.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

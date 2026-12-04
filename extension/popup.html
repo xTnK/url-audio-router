@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>URL Audio Router</title>
+    <link rel="stylesheet" href="ui.css" />
+  </head>
+  <body>
+    <main class="popup">
+      <div class="brand">
+        <img src="icons/router.svg" alt="" /><span class="eyebrow"
+          >URL Audio Router</span
+        >
+      </div>
+      <h1>Where sound belongs.</h1>
+      <p id="page-url" class="muted subtle">Checking this page…</p>
+      <section class="card">
+        <span id="status-kind" class="pill">Checking</span>
+        <h2 id="route-name" style="margin-top: 12px">Current route</h2>
+        <p id="status-message" class="muted" role="status">Loading…</p>
+        <button id="choose" class="primary" hidden>
+          Choose output on this site</button
+        ><button id="add-rule">Add a rule for this site</button>
+      </section>
+      <div id="notice" class="notice" role="status"></div>
+      <div class="row between">
+        <button class="link" id="manage">Manage rules</button
+        ><button class="link" id="toggle">Pause routing</button>
+      </div>
+    </main>
+    <script src="core.js"></script>
+    <script src="popup.js"></script>
+  </body>
+</html>

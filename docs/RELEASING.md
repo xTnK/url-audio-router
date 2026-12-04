@@ -1,0 +1,23 @@
+# Releasing
+
+The GitHub release ZIP is an **unsigned development package**. Publishing source code or attaching an unsigned XPI does not make it permanently installable in standard Firefox.
+
+## Prepare a release
+
+1. Update matching versions in `package.json`, `package-lock.json`, and `extension/manifest.json`.
+2. Run `npm ci`, install Playwright Chromium if needed, and run `npm run check`.
+3. Run `npm run test:firefox` in a compatible environment. Test YouTube and your real output hardware manually, including disconnection/reconnection and Firefox restart.
+4. Confirm `PRIVACY.md` and the add-on's `data_collection_permissions` accurately describe behavior.
+5. Tag the reviewed commit (`v0.1.0`, for example). The CI workflow builds and uploads an unsigned extension artifact for tags; a maintainer can attach it to a GitHub release.
+
+## Obtain a permanently installable Firefox XPI
+
+1. Create a developer account at [addons.mozilla.org](https://addons.mozilla.org/developers/).
+2. Choose a **listed** add-on for an AMO store page, or **unlisted/self-distributed** if you want to distribute the signed file through GitHub.
+3. Submit the ZIP from `dist/`, using the stable add-on ID from the manifest. Complete Mozilla's metadata, permissions, and review requirements. The source uses no build transform; ship the readable files and provide the source repository if requested.
+4. After Mozilla signs it, download the signed XPI and attach it to the corresponding release. Mark it clearly as the signed installation artifact.
+5. For self-distribution, configure and maintain Mozilla's documented update mechanism if automatic updates are wanted. Listed AMO installations use AMO's update distribution.
+
+Signing credentials are not configured in this repository. Do not commit API secrets or Firefox profiles. The stable add-on ID is `url-audio-router@xtnk.github.io`; if that ID is already owned in AMO, choose your own permanent ID before the first signing submission and keep it stable thereafter.
+
+See [Mozilla's signing and distribution overview](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/) and [self-distribution documentation](https://extensionworkshop.com/documentation/publish/self-distribution/).
