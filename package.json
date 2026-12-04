@@ -15,7 +15,7 @@
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
-    "selenium-webdriver": "4.27.0",
+    "selenium-webdriver": "4.54.0",
     "web-ext": "10.8.0"
   },
   "engines": {
