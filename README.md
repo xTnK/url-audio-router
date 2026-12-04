@@ -46,6 +46,7 @@ Only HTTPS URLs are supported. Hostnames are case-insensitive; paths and query s
 
 - Routes HTML `<audio>` and `<video>` elements in the main document, including new players and open shadow roots.
 - Rechecks on media playback, source changes, URL changes, and audio-device changes. A five-second retry also catches device reconnection and websites resetting their output.
+- Repeated page/media events are merged instead of building a routing queue. Each player switches independently, and the popup reads status without waiting for device switching. Expand **Routing details** in the popup for local controller version, phase, and stalled-player counts.
 - When an authorized output disappears, temporarily uses the system default and keeps the saved preference. It retries the exact saved device ID when it becomes available; it never guesses a device from its name.
 - Pausing routing, disabling/removing a rule, or navigating out of a match restores the original output of players the extension managed.
 - Output names are shared across rules, but device authorizations are **per origin**. For example, www.youtube.com and music.youtube.com must each be authorized separately. Firefox device IDs cannot safely be reused across unrelated sites.
@@ -101,6 +102,8 @@ npm run test:firefox
 This starts installed Firefox headlessly with a new temporary profile, temporarily installs a test copy of the add-on, and checks real registration, content-script messaging, dynamic media, authorization status, the selector panel, and pause behavior. It does not play sound or modify your personal Firefox profile. The fixture pregrants only `https://localhost/*`; production permissions remain optional.
 
 Set `UAR_TEST_AUDIO_OUTPUT=1` to additionally exercise the real native speaker picker with an available output in the isolated profile, then open a fresh same-origin tab and verify a normal page click restores that exact device ID without reopening the picker. This optional check requires an available Windows/system audio device and still plays no sound.
+
+Set `UAR_STRESS_TABS=20` with the physical-output check to retain 20 fresh tabs while testing silent decoded media, source replacement, continuous DOM updates, and bounded status response times. If a SONOS-named output is available, the test selects it. Set `UAR_TEST_YOUTUBE=1` to additionally test the public Big Buck Bunny YouTube page and new tabs opened from visible related-video links. The live-site check uses an isolated, unsigned test extension with YouTube host access, mutes the players, and does not use your personal Firefox profile. Network availability, consent pages, and YouTube's own access restrictions can affect that optional check; no sign-in or access-challenge bypass is performed.
 
 The test needs Firefox, OpenSSL, free loopback port **443**, and network access on the first run so Selenium Manager can obtain geckodriver. On Windows it defaults to Git for Windows' OpenSSL. Set `OPENSSL` or `FIREFOX_BINARY` when needed. On Linux, binding port 443 may require an environment specifically configured to permit it; do not run the browser as root just to run this optional test. The regular unit/UI checks use no privileged ports. Selenium's Firefox integration is development-only.
 

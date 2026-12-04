@@ -22,6 +22,19 @@
         <button id="choose" class="primary" hidden>
           Choose output on this site</button
         ><button id="add-rule">Add a rule for this site</button>
+        <button id="reload-tab" hidden>Reload this website</button>
+        <details
+          class="subtle"
+          style="margin-top: 12px"
+          hidden
+          id="routing-details"
+        >
+          <summary>Routing details</summary>
+          <pre
+            id="diagnostics"
+            style="white-space: pre-wrap; overflow-wrap: anywhere"
+          ></pre>
+        </details>
       </section>
       <div id="notice" class="notice" role="status"></div>
       <div class="row between">

@@ -11,6 +11,24 @@ const UUID = "b677793e-6ba2-4414-8cce-37c64df461ea";
 const ID = "url-audio-router@xtnk.github.io";
 const extension = path.resolve(__dirname, "../extension");
 let driver, server, temporary;
+async function acceptNativeSpeaker() {
+  const host = await driver.findElement(By.css('div[style*="2147483647"]'));
+  const shadow = await host.getShadowRoot();
+  await (await shadow.findElement(By.css("button:not(.close)"))).click();
+  await driver.setContext("chrome");
+  await driver.wait(
+    () =>
+      driver.executeScript(
+        'return !!PopupNotifications.getNotification("webRTC-shareDevices",gBrowser.selectedBrowser);',
+      ),
+    10000,
+  );
+  const selected = await driver.executeScript(
+    'const list=document.getElementById("webRTC-selectSpeaker-richlistbox"); if (!list?.children.length) throw new Error("No physical output devices are available for this optional test."); const sonos=[...list.children].findIndex(item=>/sonos/i.test(item.textContent||item.label||"")); list.selectedIndex=sonos>=0?sonos:list.children.length>1?1:0; document.getElementById("webRTC-shareDevices-notification").button.click(); return {usedSonos:sonos>=0};',
+  );
+  console.log("PHYSICAL OUTPUT:", JSON.stringify(selected));
+  await driver.setContext("content");
+}
 async function evaluate(script, ...args) {
   return driver
     .executeAsyncScript(
@@ -44,6 +62,8 @@ async function run() {
   );
   // Pregrant only our fixture host in the test package. Production remains optional-per-site.
   manifest.host_permissions = ["https://localhost/*"];
+  if (process.env.UAR_TEST_YOUTUBE === "1")
+    manifest.host_permissions.push("https://*.youtube.com/*");
   await fs.writeFile(
     path.join(copy, "manifest.json"),
     JSON.stringify(manifest),
@@ -76,15 +96,33 @@ async function run() {
       env: { ...process.env, MSYS_NO_PATHCONV: "1" },
     },
   );
+  const silence = Buffer.alloc(16044);
+  silence.write("RIFF", 0);
+  silence.writeUInt32LE(silence.length - 8, 4);
+  silence.write("WAVEfmt ", 8);
+  silence.writeUInt32LE(16, 16);
+  silence.writeUInt16LE(1, 20);
+  silence.writeUInt16LE(1, 22);
+  silence.writeUInt32LE(8000, 24);
+  silence.writeUInt32LE(16000, 28);
+  silence.writeUInt16LE(2, 32);
+  silence.writeUInt16LE(16, 34);
+  silence.write("data", 36);
+  silence.writeUInt32LE(16000, 40);
   server = https.createServer(
     {
       key: await fs.readFile(path.join(temporary, "key.pem")),
       cert: await fs.readFile(path.join(temporary, "cert.pem")),
     },
-    (_request, response) => {
+    (request, response) => {
+      if (request.url.startsWith("/silence.wav")) {
+        response.writeHead(200, { "Content-Type": "audio/wav" });
+        response.end(silence);
+        return;
+      }
       response.writeHead(200, { "Content-Type": "text/html" });
       response.end(
-        '<!doctype html><title>Audio routing fixture</title><h1>Audio routing fixture</h1><video id="first" controls></video>',
+        '<!doctype html><title>Audio routing fixture</title><h1>Audio routing fixture</h1><video id="first" muted controls preload="auto" src="/silence.wav"></video><script>setInterval(()=>{const tile=document.createElement("span"); tile.textContent="Page update"; document.body.append(tile);tile.remove()},20)</script>',
       );
     },
   );
@@ -152,6 +190,8 @@ async function run() {
     );
   }
   let result = await status();
+  await driver.wait(async () => (await status()).kind === "routed", 10000);
+  result = await status();
   assert.equal(result.kind, "routed");
   assert.equal(result.count, 1);
   console.log(
@@ -169,8 +209,10 @@ async function run() {
     'return await browser.runtime.sendMessage({type:"save-config",config:arguments[0]});',
     c,
   );
-  result = await status();
-  assert.equal(result.kind, "authorization");
+  await driver.wait(
+    async () => (await status()).kind === "authorization",
+    10000,
+  );
   const selectDevice = await driver.wait(
     until.elementLocated(
       By.xpath('//button[normalize-space()="Select real device"]'),
@@ -190,60 +232,176 @@ async function run() {
     "PASS: options-page Select real device opens the picker on the matching website",
   );
   if (process.env.UAR_TEST_AUDIO_OUTPUT === "1") {
-    const host = await driver.findElement(By.css('div[style*="2147483647"]'));
-    const shadow = await host.getShadowRoot();
-    await (await shadow.findElement(By.css("button:not(.close)"))).click();
-    await driver.setContext("chrome");
-    await driver.wait(
-      () =>
-        driver.executeScript(
-          'return !!PopupNotifications.getNotification("webRTC-shareDevices",gBrowser.selectedBrowser);',
-        ),
-      10000,
-    );
-    await driver.executeScript(
-      'const list=document.getElementById("webRTC-selectSpeaker-richlistbox"); if (!list?.children.length) throw new Error("No physical output devices are available for this optional test."); list.selectedIndex=list.children.length>1?1:0; document.getElementById("webRTC-shareDevices-notification").button.click();',
-    );
-    await driver.setContext("content");
+    await acceptNativeSpeaker();
     await driver.switchTo().window(controlHandle);
     await driver.wait(async () => (await status()).kind === "routed", 10000);
     const assigned = await evaluate(
       'const config=await browser.runtime.sendMessage({type:"get-config"}); return config.grants["https://localhost"].speaker.deviceId;',
     );
-    await driver.switchTo().newWindow("tab");
-    const freshHandle = await driver.getWindowHandle();
-    await driver.get("https://localhost/fresh-tab");
-    await driver.switchTo().window(controlHandle);
-    assert.equal(
-      (await status("https://localhost/fresh-tab")).kind,
-      "activation",
-    );
-    await driver.switchTo().window(freshHandle);
-    await (await driver.findElement(By.css("h1"))).click();
-    await driver.wait(
-      async () =>
-        (await driver.executeScript(
+    const freshTabs = [];
+    for (
+      let index = 0;
+      index < Number(process.env.UAR_STRESS_TABS || 1);
+      index++
+    ) {
+      await driver.switchTo().newWindow("tab");
+      const freshHandle = await driver.getWindowHandle();
+      freshTabs.push(freshHandle);
+      const freshUrl = `https://localhost/fresh-tab-${index}`;
+      await driver.get(freshUrl);
+      await driver.switchTo().window(controlHandle);
+      await driver.wait(
+        async () => (await status(freshUrl)).kind === "activation",
+        10000,
+      );
+      await driver.switchTo().window(freshHandle);
+      await (await driver.findElement(By.css("h1"))).click();
+      await driver.wait(
+        async () =>
+          (await driver.executeScript(
+            'return document.getElementById("first").sinkId;',
+          )) === assigned,
+        10000,
+      );
+      await driver.executeAsyncScript(
+        'const done=arguments[arguments.length-1],video=document.getElementById("first");video.addEventListener("loadedmetadata",()=>video.play().then(()=>done(true),()=>done(false)),{once:true});video.src="/silence.wav?next="+Date.now();',
+      );
+      await driver.wait(
+        async () =>
+          (await driver.executeScript(
+            'return document.getElementById("first").sinkId;',
+          )) === assigned,
+        10000,
+      );
+      await driver.switchTo().window(controlHandle);
+      await driver.wait(
+        async () => (await status(freshUrl)).kind === "routed",
+        10000,
+      );
+      await driver.switchTo().window(freshHandle);
+      assert.equal(
+        await driver.executeScript(
           'return document.getElementById("first").sinkId;',
-        )) === assigned,
-      10000,
-    );
-    await driver.switchTo().window(controlHandle);
-    await driver.wait(
-      async () =>
-        (await status("https://localhost/fresh-tab")).kind === "routed",
-      10000,
-    );
-    await driver.switchTo().window(freshHandle);
-    assert.equal(
-      await driver.executeScript(
-        'return document.getElementById("first").sinkId;',
-      ),
-      assigned,
-    );
-    await driver.close();
+        ),
+        assigned,
+      );
+      const start = Date.now();
+      await driver.switchTo().window(controlHandle);
+      const report = await status(freshUrl);
+      assert.ok(
+        Date.now() - start < 1500,
+        "Status must not wait for audio routing",
+      );
+      assert.equal(report.diagnostics.stalled, 0);
+      console.log(
+        `PASS: stress tab ${index + 1}, decoded media, source replacement, DOM churn, saved output, responsive status`,
+      );
+    }
+    for (const handle of freshTabs) {
+      await driver.switchTo().window(handle);
+      await driver.close();
+    }
     console.log(
       "PASS: real output permission is restored in a fresh same-origin tab on a normal page click, without repeating the device picker",
     );
+  }
+  if (process.env.UAR_TEST_YOUTUBE === "1") {
+    await driver.switchTo().window(controlHandle);
+    const youtubeConfig = await evaluate(
+      'return await browser.runtime.sendMessage({type:"get-config"});',
+    );
+    youtubeConfig.rules.push({
+      id: "youtube",
+      name: "YouTube on speakers",
+      pattern: "https://*.youtube.com/*",
+      outputId: "speaker",
+      enabled: true,
+    });
+    await evaluate(
+      'return await browser.runtime.sendMessage({type:"save-config",config:arguments[0]});',
+      youtubeConfig,
+    );
+    await driver.switchTo().newWindow("tab");
+    const youtubeHandle = await driver.getWindowHandle();
+    await driver.get("https://www.youtube.com/watch?v=aqz-KE-bpKQ");
+    const buttons = await driver.executeScript(
+      'return [...document.querySelectorAll("button")].filter(e=>e.offsetWidth).map(e=>e.innerText.trim()).filter(Boolean);',
+    );
+    for (const label of ["Reject all", "Tout refuser"])
+      if (buttons.includes(label)) {
+        await (
+          await driver.findElement(
+            By.xpath(`//button[normalize-space()="${label}"]`),
+          )
+        ).click();
+        break;
+      }
+    await driver.wait(until.elementLocated(By.css("video")), 20000);
+    await driver.executeScript(
+      'document.querySelectorAll("video").forEach(v=>{v.muted=true;v.pause()});',
+    );
+    console.log(
+      "YOUTUBE PAGE:",
+      JSON.stringify(
+        await driver.executeScript(
+          'return {url:location.href,title:document.title,videoCount:document.querySelectorAll("video").length};',
+        ),
+      ),
+    );
+    await driver.switchTo().window(controlHandle);
+    await driver.wait(
+      async () =>
+        (await status("https://www.youtube.com/*")).kind === "authorization",
+      10000,
+    );
+    await evaluate(
+      'const tabs=await browser.tabs.query({url:"https://www.youtube.com/*"}); await browser.runtime.sendMessage({type:"prepare-tab",tabId:tabs[0].id}); return await browser.tabs.sendMessage(tabs[0].id,{type:"choose-output"},{frameId:0});',
+    );
+    await driver.switchTo().window(youtubeHandle);
+    await acceptNativeSpeaker();
+    await driver.switchTo().window(controlHandle);
+    await driver.wait(
+      async () => (await status("https://www.youtube.com/*")).kind === "routed",
+      15000,
+    );
+    console.log("PASS: live YouTube page uses an authorized physical output");
+    await driver.switchTo().window(youtubeHandle);
+    const links = await driver.executeScript(
+      'return [...new Set([...document.links].filter(a=>a.offsetWidth && a.pathname==="/watch").map(a=>a.href))].slice(0,5);',
+    );
+    assert.ok(
+      links.length > 0,
+      "Live YouTube must expose another video link to test",
+    );
+    await driver.close();
+    for (const [index, url] of links.entries()) {
+      await driver.switchTo().window(controlHandle);
+      await driver.switchTo().newWindow("tab");
+      const handle = await driver.getWindowHandle();
+      await driver.get(url);
+      await driver.wait(until.elementLocated(By.css("video")), 20000);
+      await driver.executeScript(
+        'document.querySelectorAll("video").forEach(v=>{v.muted=true;v.pause()});',
+      );
+      await (await driver.findElement(By.css("body"))).click();
+      await driver.wait(
+        async () =>
+          driver.executeScript(
+            'return [...document.querySelectorAll("video")].some(v=>!!v.sinkId);',
+          ),
+        15000,
+      );
+      await driver.switchTo().window(controlHandle);
+      await driver.wait(
+        async () => (await status(url)).kind === "routed",
+        10000,
+      );
+      console.log(
+        `PASS: live YouTube new video tab ${index + 1}, saved output restored`,
+      );
+      await driver.switchTo().window(handle);
+      await driver.close();
+    }
   }
   await driver.switchTo().window(controlHandle);
   c.enabled = false;
@@ -251,8 +409,7 @@ async function run() {
     'return await browser.runtime.sendMessage({type:"save-config",config:arguments[0]});',
     c,
   );
-  result = await status();
-  assert.equal(result.kind, "idle");
+  await driver.wait(async () => (await status()).kind === "idle", 10000);
   assert.equal(
     (
       await evaluate(

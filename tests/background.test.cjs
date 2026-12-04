@@ -8,6 +8,7 @@ async function setup() {
     handler,
     registrations = [];
   const granted = new Set();
+  const tabs = [];
   const event = () => ({ addListener() {} });
   const browser = {
     runtime: {
@@ -44,11 +45,14 @@ async function setup() {
       },
       executeScript: async () => [],
     },
-    tabs: { query: async () => [], sendMessage: async () => true },
+    tabs: {
+      query: async () => tabs,
+      sendMessage: async () => (tabs.length ? new Promise(() => {}) : true),
+    },
   };
   vm.runInNewContext(
     fs.readFileSync(require.resolve("../extension/background.js"), "utf8"),
-    { browser, UARCore: core, console, URL },
+    { browser, UARCore: core, console, URL, setTimeout, clearTimeout },
   );
   await new Promise((resolve) => setImmediate(resolve));
   return {
@@ -59,6 +63,7 @@ async function setup() {
     granted,
     state: () => state,
     registrations: () => registrations,
+    tabs,
   };
 }
 test("saving registers only permitted websites and pausing unregisters them", async () => {
@@ -132,4 +137,21 @@ test("a content script cannot save extension settings or inject scripts into oth
     undefined,
   );
   assert.equal(app.send({ type: "prepare-tab", tabId: 2 }, sender), undefined);
+});
+test("a nonresponsive open tab cannot indefinitely hold a settings save", async () => {
+  const app = await setup(),
+    c = core.fresh();
+  c.rules.push({
+    id: "r",
+    name: "YouTube",
+    pattern: "https://*.youtube.com/*",
+    outputId: "default",
+    enabled: true,
+  });
+  app.granted.add("https://*.youtube.com/*");
+  app.tabs.push({ id: 20, url: "https://www.youtube.com/watch?v=test" });
+  const start = Date.now();
+  await app.send({ type: "save-config", config: c });
+  assert.equal(app.state().rules[0].id, "r");
+  assert.ok(Date.now() - start < 3500);
 });

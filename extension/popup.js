@@ -2,7 +2,8 @@
 "use strict";
 const $ = (id) => document.getElementById(id);
 let tab = null,
-  state = null;
+  state = null,
+  pollTimer = null;
 const labels = {
   idle: "No route",
   authorization: "Choose device",
@@ -11,14 +12,66 @@ const labels = {
   routed: "Rule active",
   unsupported: "Unavailable",
   error: "Needs attention",
+  checking: "Checking route",
 };
+function bounded(promise, timeoutMs = 2000) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () =>
+          reject(
+            new Error(
+              "The tab's audio controller did not respond. Reload this website to reconnect it.",
+            ),
+          ),
+        timeoutMs,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+async function readStatus() {
+  const result = await bounded(
+    browser.tabs.sendMessage(tab.id, { type: "status" }, { frameId: 0 }),
+  );
+  $("status-kind").textContent = labels[result.kind] || "Status";
+  $("route-name").textContent =
+    `${result.rule?.name || "Rule"} → ${result.outputName}`;
+  $("status-message").textContent = result.message;
+  $("choose").hidden =
+    !result.rule ||
+    result.rule.outputId === "default" ||
+    result.kind === "unsupported";
+  $("reload-tab").hidden = result.kind !== "error";
+  $("routing-details").hidden = !result.diagnostics;
+  $("diagnostics").textContent = result.diagnostics
+    ? JSON.stringify(result.diagnostics, null, 2)
+    : "";
+  return result;
+}
+function pollStatus() {
+  clearTimeout(pollTimer);
+  pollTimer = setTimeout(async () => {
+    try {
+      await readStatus();
+    } catch (error) {
+      showError(error);
+      $("reload-tab").hidden = false;
+    }
+    pollStatus();
+  }, 750);
+}
 function showError(error) {
   $("notice").textContent = error.message;
   $("notice").classList.add("error");
 }
 async function initialize() {
+  clearTimeout(pollTimer);
+  $("status-kind").textContent = "Checking route";
+  $("status-message").textContent = "Checking this tab's audio route…";
   [tab] = await browser.tabs.query({ active: true, currentWindow: true });
-  state = await browser.runtime.sendMessage({ type: "get-config" });
+  state = await bounded(browser.runtime.sendMessage({ type: "get-config" }));
   $("page-url").textContent = tab?.url
     ? new URL(tab.url).hostname || tab.url
     : "No active website";
@@ -27,7 +80,8 @@ async function initialize() {
   $("route-name").textContent = rule
     ? rule.name || rule.pattern
     : "No matching rule";
-  $("status-kind").textContent = state.enabled ? "No route" : "Paused";
+  $("status-kind").textContent = state.enabled ? "Checking route" : "Paused";
+  $("add-rule").hidden = !!rule;
   if (!tab?.url?.startsWith("https://")) {
     $("status-message").textContent =
       "Open an HTTPS website to configure audio routing.";
@@ -40,6 +94,7 @@ async function initialize() {
     return;
   }
   if (!rule) {
+    $("status-kind").textContent = "No route";
     $("status-message").textContent =
       "Add a URL rule to choose where this website plays.";
     return;
@@ -53,17 +108,15 @@ async function initialize() {
       "Website access is missing. Allow this website beside its rule in Manage rules.";
     return;
   }
-  await browser.runtime.sendMessage({ type: "prepare-tab", tabId: tab.id });
-  const result = await browser.tabs.sendMessage(
-    tab.id,
-    { type: "status" },
-    { frameId: 0 },
-  );
-  $("status-kind").textContent = labels[result.kind] || "Status";
-  $("route-name").textContent = `${rule.name || "Rule"} → ${result.outputName}`;
-  $("status-message").textContent = result.message;
-  $("choose").hidden =
-    rule.outputId === "default" || result.kind === "unsupported";
+  try {
+    await readStatus();
+  } catch {
+    await bounded(
+      browser.runtime.sendMessage({ type: "prepare-tab", tabId: tab.id }),
+    );
+    await readStatus();
+  }
+  pollStatus();
 }
 $("choose").onclick = async () => {
   try {
@@ -78,6 +131,14 @@ $("choose").onclick = async () => {
   }
 };
 $("manage").onclick = () => browser.runtime.openOptionsPage().catch(showError);
+$("reload-tab").onclick = async () => {
+  try {
+    await browser.tabs.reload(tab.id);
+    window.close();
+  } catch (error) {
+    showError(error);
+  }
+};
 $("add-rule").onclick = () =>
   browser.tabs
     .create({
@@ -99,6 +160,8 @@ $("toggle").onclick = async () => {
   }
 };
 initialize().catch((error) => {
+  $("status-kind").textContent = "Needs attention";
+  $("reload-tab").hidden = false;
   $("status-message").textContent =
     "This page could not be reached. Reload it and check website access in Manage rules.";
   showError(error);

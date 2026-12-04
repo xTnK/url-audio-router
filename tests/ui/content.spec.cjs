@@ -334,3 +334,96 @@ test("a hidden tab does not wait indefinitely for device enumeration", async ({
     "routed",
   );
 });
+
+test("a burst of media events cannot put popup status behind an enumeration backlog", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.clock.install();
+  await page.evaluate(() => {
+    fixture.enumerations = 0;
+    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+      configurable: true,
+      value: () => {
+        fixture.enumerations++;
+        return new Promise((resolve) =>
+          setTimeout(
+            () =>
+              resolve([
+                {
+                  kind: "audiooutput",
+                  deviceId: "bluetooth-origin-id",
+                  label: "Speaker",
+                },
+              ]),
+            300,
+          ),
+        );
+      },
+    });
+    for (let index = 0; index < 200; index++)
+      document
+        .getElementById("player")
+        .dispatchEvent(new Event("loadedmetadata"));
+    fixture.status().then((result) => {
+      fixture.lastStatus = result;
+    });
+  });
+  await page.clock.runFor(4500);
+  const result = await page.evaluate(() => ({
+    status: fixture.lastStatus,
+    enumerations: fixture.enumerations,
+  }));
+  expect(result.status?.kind).not.toBe("error");
+  expect(result.enumerations).toBeLessThan(8);
+});
+
+test("one stalled player does not freeze routing or status for newly added players", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.clock.install();
+  await page.evaluate(() => {
+    const stalled = document.getElementById("player");
+    Object.defineProperty(stalled, "sinkId", { configurable: true, value: "" });
+    stalled.setSinkId = () => new Promise(() => {});
+    const healthy = document.createElement("audio");
+    healthy.id = "healthy";
+    document.body.append(healthy);
+    healthy.dispatchEvent(new Event("loadedmetadata"));
+    fixture.status().then((result) => {
+      fixture.lastStatus = result;
+    });
+  });
+  await page.clock.runFor(4500);
+  expect(
+    await page.locator("#healthy").evaluate((player) => player.sinkId),
+  ).toBe("bluetooth-origin-id");
+  expect(await page.evaluate(() => fixture.lastStatus?.message)).not.toContain(
+    "taking too long to update",
+  );
+});
+test("unrelated page updates do not trigger audio-routing work", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.clock.install();
+  await page.clock.runFor(500);
+  const before = await page.evaluate(
+    async () => (await fixture.status()).diagnostics.refreshes,
+  );
+  await page.evaluate(() => {
+    for (let index = 0; index < 500; index++) {
+      const tile = document.createElement("span");
+      tile.textContent = "Comment or recommendation update";
+      document.body.append(tile);
+      tile.remove();
+    }
+  });
+  await page.clock.runFor(500);
+  expect(
+    await page.evaluate(
+      async () => (await fixture.status()).diagnostics.refreshes,
+    ),
+  ).toBe(before);
+});

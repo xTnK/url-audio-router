@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "URL Audio Router",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "description": "Send website audio to your preferred speakers or headphones using ordered URL rules.",
   "permissions": ["storage", "scripting", "activeTab"],
   "optional_host_permissions": ["https://*/*"],

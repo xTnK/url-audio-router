@@ -16,7 +16,32 @@ async function config() {
   );
 }
 async function inject(tabId) {
+  try {
+    const response = await bounded(
+      browser.tabs.sendMessage(tabId, { type: "status" }, { frameId: 0 }),
+      500,
+    );
+    if (
+      response?.diagnostics?.version ===
+      (browser.runtime.getManifest?.().version || "development")
+    )
+      return;
+  } catch {
+    /* First injection or an older controller. */
+  }
   await browser.scripting.executeScript({ target: { tabId }, files: FILES });
+}
+function bounded(promise, milliseconds) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(
+        () => reject(new Error("A tab did not reply in time.")),
+        milliseconds,
+      );
+    }),
+  ]).finally(() => clearTimeout(timer));
 }
 async function reconcile() {
   const state = await config(),
@@ -54,29 +79,34 @@ async function reconcile() {
         },
       ]);
   }
-  for (const tab of await browser.tabs.query({})) {
-    try {
-      await browser.tabs.sendMessage(
-        tab.id,
-        { type: "access-changed" },
-        { frameId: 0 },
-      );
-    } catch {
-      /* No controller in this tab. */
-    }
-    // Existing controllers receive storage changes even when their rule was removed.
-    if (
-      tab.id &&
-      tab.url &&
-      desired.some((pattern) => UARCore.matches(pattern, tab.url))
-    ) {
+  await Promise.allSettled(
+    (await browser.tabs.query({})).map(async (tab) => {
       try {
-        await inject(tab.id);
+        await bounded(
+          browser.tabs.sendMessage(
+            tab.id,
+            { type: "access-changed" },
+            { frameId: 0 },
+          ),
+          1000,
+        );
       } catch {
-        /* Restricted pages cannot be injected. */
+        /* No controller in this tab. */
       }
-    }
-  }
+      // Existing controllers receive storage changes even when their rule was removed.
+      if (
+        tab.id &&
+        tab.url &&
+        desired.some((pattern) => UARCore.matches(pattern, tab.url))
+      ) {
+        try {
+          await bounded(inject(tab.id), 1500);
+        } catch {
+          /* Restricted pages cannot be injected. */
+        }
+      }
+    }),
+  );
 }
 browser.runtime.onMessage.addListener((message, sender) => {
   if (!message || typeof message.type !== "string") return;

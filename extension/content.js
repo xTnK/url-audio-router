@@ -3,6 +3,8 @@
   "use strict";
   if (globalThis.__uarController) return;
   globalThis.__uarController = true;
+  const controllerVersion =
+    browser.runtime.getManifest?.().version || "development";
   let state = UARCore.fresh(),
     selected = null,
     lastUrl = location.href,
@@ -16,7 +18,10 @@
     scanTimer = null,
     routeError = null,
     successes = 0,
-    refreshChain = Promise.resolve(),
+    refreshPromise = null,
+    refreshAgain = false,
+    refreshCount = 0,
+    phase = "starting",
     needsActivation = false,
     restoring = null,
     restoreError = null,
@@ -70,15 +75,53 @@
     else routeError = result;
   });
   const roots = new Set([document]);
-  const observer = new MutationObserver(() => {
+  const additions = new Set();
+  let mediaChanged = false;
+  const observer = new MutationObserver((records) => {
+    for (const record of records) {
+      if (record.type === "attributes") {
+        if (record.target instanceof HTMLMediaElement) {
+          router.track(record.target);
+          mediaChanged = true;
+        }
+      } else {
+        for (const node of record.addedNodes)
+          if (node.nodeType === Node.ELEMENT_NODE) additions.add(node);
+        for (const node of record.removedNodes)
+          if (
+            node instanceof HTMLMediaElement ||
+            node.querySelector?.("audio,video")
+          )
+            mediaChanged = true;
+      }
+    }
+    if (!additions.size && !mediaChanged) return;
     if (scanTimer) return;
     scanTimer = setTimeout(() => {
       scanTimer = null;
-      discover();
-      requestRefresh();
+      const before = router.entries.size;
+      for (const node of additions) if (node.isConnected) discover(node);
+      additions.clear();
+      if (mediaChanged || before !== router.entries.size) requestRefresh();
+      mediaChanged = false;
     }, 120);
   });
   function discover(root = document) {
+    if (
+      root instanceof HTMLMediaElement &&
+      typeof root.setSinkId === "function"
+    )
+      router.track(root);
+    if (root.shadowRoot && !roots.has(root.shadowRoot)) {
+      roots.add(root.shadowRoot);
+      observer.observe(root.shadowRoot, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["src"],
+      });
+      discover(root.shadowRoot);
+    }
     for (const element of root.querySelectorAll("*")) {
       if (
         element instanceof HTMLMediaElement &&
@@ -154,7 +197,7 @@
         AbortError:
           "Firefox could not switch the output. Retrying automatically.",
         TimeoutError:
-          "Firefox did not complete the speaker request. Check the speaker icon in the address bar, or reload this tab to retry.",
+          "Firefox is still switching a media output. Other players continue routing; this player will be retried when its request finishes.",
       };
       return {
         kind: "error",
@@ -173,6 +216,8 @@
     };
   }
   async function refresh() {
+    refreshCount++;
+    phase = "checking rule";
     selected = UARCore.resolve(
       accessGranted ? state : { ...state, enabled: false },
       location.href,
@@ -180,11 +225,20 @@
     routeError = null;
     successes = 0;
     needsActivation = false;
+    const routeKey = () =>
+      JSON.stringify(
+        UARCore.resolve(
+          accessGranted ? state : { ...state, enabled: false },
+          location.href,
+        ),
+      );
+    const startingKey = routeKey();
     if (supported) {
       const target =
         selected.rule && !selected.needsAuthorization ? selected.sinkId : null;
       let missing = false;
       if (target) {
+        phase = "enumerating devices";
         // enumerateDevices may remain pending while a document is hidden.
         // Keep its existing route instead of blocking status/picker messages.
         let devices = [];
@@ -214,11 +268,17 @@
         );
         needsActivation = missing && !exposedIds.has(target);
       }
+      if (startingKey !== routeKey()) {
+        refreshAgain = true;
+        return;
+      }
+      phase = "switching media";
       await router.route(missing ? "" : target);
       if (missing && !needsActivation) routeError = { name: "NotFoundError" };
       if (needsActivation && restoreError) routeError = restoreError;
     }
     status = describe();
+    phase = status.kind;
     updateResumeButton();
   }
   function updateResumeButton() {
@@ -308,14 +368,60 @@
     requestRefresh();
   }
   function requestRefresh() {
-    refreshChain = refreshChain.then(refresh).catch(() => {
-      status = {
-        kind: "error",
-        message: "Routing failed. Reload this page to reconnect the extension.",
-        count: 0,
-      };
-    });
-    return refreshChain;
+    if (refreshPromise) {
+      refreshAgain = true;
+      return refreshPromise;
+    }
+    refreshAgain = false;
+    refreshPromise = Promise.resolve()
+      .then(refresh)
+      .catch(() => {
+        status = {
+          kind: "error",
+          message:
+            "Routing failed. Reload this page to reconnect the extension.",
+          count: 0,
+        };
+        phase = "error";
+      })
+      .finally(() => {
+        refreshPromise = null;
+        if (refreshAgain) requestRefresh();
+      });
+    return refreshPromise;
+  }
+  function snapshot() {
+    const current = UARCore.resolve(
+      accessGranted ? state : { ...state, enabled: false },
+      location.href,
+    );
+    const known =
+      current.rule?.id === selected?.rule?.id &&
+      current.sinkId === selected?.sinkId;
+    const currentStatus =
+      known && !(current.rule && status.kind === "idle")
+        ? status
+        : {
+            kind: "checking",
+            message: "Checking this tab's saved audio route…",
+            count: router.entries.size,
+          };
+    return {
+      ...currentStatus,
+      rule: current.rule,
+      origin: location.origin,
+      outputName:
+        state.outputs.find((output) => output.id === current.rule?.outputId)
+          ?.name || "System default",
+      diagnostics: {
+        version: controllerVersion,
+        phase,
+        refreshes: refreshCount,
+        refreshPending: !!refreshPromise,
+        followUpPending: refreshAgain,
+        ...router.diagnostics(),
+      },
+    };
   }
   async function load() {
     [state, accessGranted] = await Promise.all([
@@ -426,30 +532,10 @@
         .sendMessage({ type: "site-access" })
         .then((allowed) => {
           accessGranted = allowed;
-          return requestRefresh().then(() => true);
+          requestRefresh();
+          return true;
         });
-    if (message.type === "status")
-      return withTimeout(
-        ready.then(requestRefresh),
-        4000,
-        "Firefox is taking too long to update audio routing. Reload this tab to retry.",
-      )
-        .catch((error) => {
-          status = {
-            kind: "error",
-            message: error.message,
-            count: status.count,
-          };
-        })
-        .then(() => ({
-          ...status,
-          rule: selected?.rule || null,
-          origin: location.origin,
-          outputName:
-            state.outputs.find(
-              (output) => output.id === selected?.rule?.outputId,
-            )?.name || "System default",
-        }));
+    if (message.type === "status") return ready.then(snapshot);
     if (message.type === "choose-output") {
       return ready.then(showPicker);
     }
@@ -470,7 +556,15 @@
     },
     true,
   );
-  document.addEventListener("loadedmetadata", () => requestRefresh(), true);
+  document.addEventListener(
+    "loadedmetadata",
+    (event) => {
+      if (event.target instanceof HTMLMediaElement)
+        router.invalidate(event.target);
+      requestRefresh();
+    },
+    true,
+  );
   for (const type of ["pointerdown", "pointerup", "keydown", "click"])
     document.addEventListener(
       type,

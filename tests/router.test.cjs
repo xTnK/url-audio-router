@@ -115,3 +115,45 @@ test("permission failure reports the failure and does not silently choose anothe
   assert.equal(results.at(-1).name, "NotAllowedError");
   assert.equal(a.sinkId, "");
 });
+test("a stalled player is bounded, independent of others, and a late completion respects pause", async () => {
+  const results = [],
+    router = new MediaRouter((result) => results.push(result), 10),
+    a = media(),
+    b = media();
+  let complete;
+  a.setSinkId = function (id) {
+    if (id === "speaker")
+      return new Promise((resolve) => {
+        complete = () => {
+          this.sinkId = id;
+          resolve();
+        };
+      });
+    this.sinkId = id;
+    return Promise.resolve();
+  };
+  router.track(a);
+  router.track(b);
+  await router.route("speaker");
+  assert.equal(b.sinkId, "speaker");
+  assert.equal(
+    results.some((result) => result.name === "TimeoutError"),
+    true,
+  );
+  await router.route(null);
+  assert.equal(b.sinkId, "");
+  complete();
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.equal(a.sinkId, "");
+});
+test("metadata changes rebind a retained sink ID once, without resetting routine playback", async () => {
+  const router = new MediaRouter(),
+    a = media();
+  router.track(a);
+  await router.route("speaker");
+  router.invalidate(a);
+  await router.route("speaker");
+  assert.deepEqual(a.calls, ["speaker", "", "speaker"]);
+  await router.route("speaker");
+  assert.deepEqual(a.calls, ["speaker", "", "speaker"]);
+});
