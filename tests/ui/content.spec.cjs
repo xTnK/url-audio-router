@@ -527,3 +527,100 @@ test("unrelated page updates do not trigger audio-routing work", async ({
     ),
   ).toBe(before);
 });
+
+test("removed shadow trees are released and reconnecting them discovers their players again", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    const host = document.createElement("div");
+    host.id = "temporary-shadow";
+    host.attachShadow({ mode: "open" }).innerHTML =
+      '<audio id="shadow-player"></audio>';
+    document.body.append(host);
+    fixture.shadowHost = host;
+  });
+  await page.clock.runFor(250);
+  expect(
+    await page.evaluate(
+      () => fixture.shadowHost.shadowRoot.querySelector("audio").sinkId,
+    ),
+  ).toBe("bluetooth-origin-id");
+  expect(
+    await page.evaluate(
+      async () => (await fixture.status()).diagnostics.observedRoots,
+    ),
+  ).toBe(2);
+  await page.evaluate(() => fixture.shadowHost.remove());
+  await page.clock.runFor(5500);
+  expect(
+    await page.evaluate(
+      async () => (await fixture.status()).diagnostics.observedRoots,
+    ),
+  ).toBe(1);
+  await page.evaluate(() => document.body.append(fixture.shadowHost));
+  await page.clock.runFor(250);
+  expect(
+    await page.evaluate(
+      () => fixture.shadowHost.shadowRoot.querySelector("audio").sinkId,
+    ),
+  ).toBe("bluetooth-origin-id");
+  expect(
+    await page.evaluate(
+      async () => (await fixture.status()).diagnostics.observedRoots,
+    ),
+  ).toBe(2);
+});
+
+test("background tabs skip whole-document rescans while routing newly added media", async ({
+  page,
+}) => {
+  await page.clock.install();
+  await setup(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    fixture.fullScans = 0;
+    const query = document.querySelectorAll.bind(document);
+    document.querySelectorAll = (selector) => {
+      if (selector === "*") fixture.fullScans++;
+      return query(selector);
+    };
+    const audio = document.createElement("audio");
+    audio.id = "background-player";
+    document.body.append(audio);
+  });
+  await page.clock.runFor(11000);
+  expect(
+    await page
+      .locator("#background-player")
+      .evaluate((player) => player.sinkId),
+  ).toBe("bluetooth-origin-id");
+  expect(await page.evaluate(() => fixture.fullScans)).toBe(0);
+});
+
+test("the device panel fits a narrow window and Escape restores keyboard focus", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.setViewportSize({ width: 320, height: 480 });
+  await page.evaluate(async () => {
+    const player = document.getElementById("player");
+    player.tabIndex = 0;
+    player.focus();
+    await fixture.messages[0]({ type: "choose-output" });
+  });
+  const panel = page.getByRole("dialog", { name: "Choose audio output" });
+  await expect(panel).toBeVisible();
+  const bounds = await panel.boundingBox();
+  expect(bounds.x).toBeGreaterThanOrEqual(0);
+  expect(bounds.x + bounds.width).toBeLessThanOrEqual(320);
+  expect(bounds.y).toBeGreaterThanOrEqual(0);
+  expect(bounds.y + bounds.height).toBeLessThanOrEqual(480);
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+  await expect(page.locator("#player")).toBeFocused();
+});

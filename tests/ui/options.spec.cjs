@@ -11,6 +11,7 @@ test("click-free microphone mode requires an explicit per-rule checkbox", async 
       exact: true,
     }),
   ).not.toBeChecked();
+  await expect(page.locator("#rule-mic-unlock")).toBeDisabled();
   await page.getByLabel("Output name").fill("SONOS");
   await page.getByRole("button", { name: "Add output", exact: true }).click();
   await page
@@ -31,6 +32,10 @@ test("click-free microphone mode requires an explicit per-rule checkbox", async 
       exact: true,
     }),
   ).toBeChecked();
+  await page.getByLabel("Output", { exact: true }).selectOption("default");
+  await expect(page.locator("#rule-mic-unlock")).toBeDisabled();
+  await expect(page.locator("#rule-mic-unlock")).not.toBeChecked();
+  await expect(page.locator("#mic-default-hint")).toBeVisible();
 });
 async function setup(page) {
   await page.route("https://router.test/**", (route) => {

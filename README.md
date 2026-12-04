@@ -1,10 +1,15 @@
 # URL Audio Router
 
+[![Checks](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml)
+[![MIT license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
 Send website audio to the right speakers or headphones using ordered URL rules. A small, open-source Firefox extension with no runtime dependencies, accounts, or analytics. Microphone access is off by default; an explicit per-rule workaround can enable click-free routing.
 
 For example: keep Windows and Firefox on your headphones, then send only `https://*.youtube.com/*` to your Bluetooth speaker. Spotify's separate Windows routing is unaffected.
 
 **Status: experimental.** Automated checks cover routing behavior, the editor, and a real Firefox integration. Physical Bluetooth switching and individual websites still need testing on your hardware. This is not yet a Mozilla-signed add-on.
+
+[Downloads](https://github.com/xTnK/url-audio-router/releases) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changes](CHANGELOG.md) · [Report a problem](https://github.com/xTnK/url-audio-router/issues/new?template=bug_report.yml)
 
 ## Try it in Firefox
 
@@ -60,6 +65,7 @@ Only HTTPS URLs are supported. Hostnames are case-insensitive; paths and query s
 - Routes HTML `<audio>` and `<video>` elements in the main document, including new players and open shadow roots.
 - Rechecks on media playback, source changes, URL changes, and audio-device changes. A five-second retry also catches device reconnection and websites resetting their output.
 - Repeated page/media events are merged instead of building a routing queue. Each player switches independently, and the popup reads status without waiting for device switching. Expand **Routing details** in the popup for local controller version, phase, and stalled-player counts.
+- Background tabs skip repeated whole-page scans; mutation events still discover new media. Detached shadow roots are released, and reactivated tabs receive a fresh scan.
 - When an authorized output disappears, temporarily uses the system default and keeps the saved preference. It retries the exact saved device ID when it becomes available; it never guesses a device from its name.
 - Pausing routing, disabling/removing a rule, or navigating out of a match restores the original output of players the extension managed.
 - Output names are shared across rules, but device authorizations are **per origin**. For example, www.youtube.com and music.youtube.com must each be authorized separately. Firefox device IDs cannot safely be reused across unrelated sites.
@@ -98,7 +104,7 @@ npm run test:ui
 npm run build
 ```
 
-`npm run build` creates an unsigned ZIP in `dist/`. Only `extension/` is packaged: tests, screenshots, dependencies, and repository files are excluded.
+Use `npm run check` to run the full unit/UI/lint/build suite. GitHub Actions runs it on both Windows and Linux. `npm run build` creates an unsigned ZIP and `SHA256SUMS.txt` in `dist/`. Only `extension/` is packaged: tests, screenshots, dependencies, and repository files are excluded. See [release automation](docs/RELEASING.md).
 
 `npm start` launches a disposable development Firefox profile on Windows at the standard install path. On other systems or with a different Firefox binary:
 
@@ -128,6 +134,7 @@ The test needs Firefox, OpenSSL, free loopback port **443**, and network access 
 extension/
   core.js          URL rules, config validation, and portable exports
   router.js        Serialized media switching and original-output restoration
+  input-access.js  Opt-in temporary input exposure, permission checks, and cleanup
   background.js    Permissions, persistent injection, and serialized storage updates
   content.js       Per-page media discovery, device authorization, and retries
   options.*        Rule/output editor and import/export

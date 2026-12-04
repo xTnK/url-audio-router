@@ -8,7 +8,12 @@ The GitHub release ZIP is an **unsigned development package**. Publishing source
 2. Run `npm ci`, install Playwright Chromium if needed, and run `npm run check`.
 3. Run `npm run test:firefox` in a compatible environment. Test YouTube and your real output hardware manually, including disconnection/reconnection and Firefox restart.
 4. Confirm `PRIVACY.md` and the add-on's `data_collection_permissions` accurately describe behavior.
-5. Tag the reviewed commit (`v0.1.0`, for example). The CI workflow builds and uploads an unsigned extension artifact for tags; a maintainer can attach it to a GitHub release.
+5. Add user-facing notes in `docs/releases/vVERSION.md` and update `CHANGELOG.md`.
+6. Tag the reviewed commit (`v0.2.1`, for example) and push the tag. GitHub Actions runs unit/UI/lint/build checks on Windows and Linux. Once both pass, the tag job verifies that the manifest version matches the tag and publishes an **unsigned prerelease** with the Linux-built ZIP and `SHA256SUMS.txt`. It uses the checked-in notes when present and generated notes otherwise. Branch pushes and pull requests never publish releases.
+
+Every build creates `dist/url_audio_router-VERSION.zip` and a SHA-256 checksum file. CI uploads separate Windows and Linux artifacts; only the Linux package is published. ZIP timestamps can differ between builds, so compare downloads against the checksum attached to that same release. Downloads are not Mozilla-signed.
+
+The workflow has read-only repository access for checks. Only the tag-publishing job receives contents-write permission. Never add signing credentials or a personal access token to run ordinary checks; GitHub's scoped workflow token publishes the unsigned preview.
 
 ## Obtain a permanently installable Firefox XPI
 

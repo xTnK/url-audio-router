@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Troubleshooting and setup
+    url: https://github.com/xTnK/url-audio-router/blob/main/docs/TROUBLESHOOTING.md
+    about: Device selection, fresh tabs, Bluetooth reconnection, and temporary installation.

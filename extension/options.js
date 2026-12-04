@@ -45,6 +45,13 @@ function resetForm() {
   $("rule-id").value = "";
   $("form-title").textContent = "Add a rule";
   $("cancel-edit").hidden = true;
+  updateMicrophoneOption();
+}
+function updateMicrophoneOption() {
+  const usesDefault = $("rule-output").value === "default";
+  $("rule-mic-unlock").disabled = usesDefault;
+  if (usesDefault) $("rule-mic-unlock").checked = false;
+  $("mic-default-hint").hidden = !usesDefault;
 }
 async function selectRealDevice(ruleId) {
   const rule = state.rules.find((item) => item.id === ruleId);
@@ -110,6 +117,7 @@ async function render() {
   }
   if ([...$("rule-output").options].some((option) => option.value === chosen))
     $("rule-output").value = chosen;
+  updateMicrophoneOption();
   $("outputs").replaceChildren();
   for (const output of state.outputs) {
     const row = document.createElement("div");
@@ -206,6 +214,7 @@ async function render() {
         $("rule-pattern").value = rule.pattern;
         $("rule-output").value = rule.outputId;
         $("rule-mic-unlock").checked = rule.micUnlock === true;
+        updateMicrophoneOption();
         $("form-title").textContent = "Edit rule";
         $("cancel-edit").hidden = false;
         $("rule-name").focus();
@@ -283,6 +292,7 @@ $("output-form").addEventListener("submit", async (event) => {
     await save({ ...state, outputs: [...state.outputs, output] });
     $("output-form").reset();
     $("rule-output").value = output.id;
+    updateMicrophoneOption();
     notice(
       "Output label saved. Create a URL rule, then click Select real device beside it to assign your speaker.",
     );
@@ -327,6 +337,7 @@ $("rule-form").addEventListener("submit", async (event) => {
   }
 });
 $("cancel-edit").onclick = resetForm;
+$("rule-output").onchange = updateMicrophoneOption;
 $("enabled").onchange = async () => {
   try {
     await save({ ...state, enabled: $("enabled").checked });
@@ -358,7 +369,7 @@ $("export").onclick = () => {
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
   notice(
-    "Exported rules and output names. Private device identifiers were excluded.",
+    "Exported rules and output names. Device selections were excluded; the microphone workaround will be off when imported.",
   );
 };
 $("import").onclick = () => {
@@ -379,7 +390,7 @@ $("import-file").onchange = async () => {
     resetForm();
     $("replace-confirm").checked = false;
     notice(
-      "Rules imported. Allow website access for each rule, then choose its device on the website.",
+      "Rules imported. Allow website access for each rule, then choose its device on the website. The optional microphone workaround is off; enable it manually if wanted.",
     );
   } catch (error) {
     notice(`Import failed: ${error.message}`, true);

@@ -125,6 +125,7 @@ select {
   color: var(--text);
 }
 input[type="checkbox"] {
+  flex: 0 0 18px;
   width: 18px;
   height: 18px;
   accent-color: var(--accent);
@@ -153,6 +154,18 @@ button.primary {
 button:disabled {
   opacity: 0.45;
   cursor: default;
+}
+input:disabled {
+  opacity: 0.45;
+}
+.row > div,
+.stack > * {
+  min-width: 0;
+}
+h2,
+h3,
+.rule {
+  overflow-wrap: anywhere;
 }
 button.danger {
   color: var(--error);

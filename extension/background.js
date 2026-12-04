@@ -58,10 +58,20 @@ async function reconcile() {
   const current = await browser.scripting.getRegisteredContentScripts();
   const ours = current.filter((item) => item.id.startsWith("uar-"));
   const desired = permissions.sort();
+  const registration = ours[0];
+  // Registrations survive extension upgrades. Matching hosts alone can leave
+  // an old dependency list installed when a new helper is added to the package.
   if (
-    JSON.stringify(ours[0]?.matches?.slice().sort() || []) !==
+    JSON.stringify(registration?.matches?.slice().sort() || []) !==
       JSON.stringify(desired) ||
-    ours.length > 1
+    ours.length > 1 ||
+    (registration &&
+      (!desired.length ||
+        registration.id !== "uar-sites" ||
+        JSON.stringify(registration.js) !== JSON.stringify(FILES) ||
+        registration.runAt !== "document_start" ||
+        registration.allFrames !== false ||
+        registration.persistAcrossSessions !== true))
   ) {
     if (ours.length)
       await browser.scripting.unregisterContentScripts({

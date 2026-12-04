@@ -96,10 +96,18 @@
           >
           <div class="card" style="margin: 0; padding: 16px">
             <label class="inline-label"
-              ><input id="rule-mic-unlock" type="checkbox" /> Click-free routing
-              using microphone permission</label
+              ><input
+                id="rule-mic-unlock"
+                type="checkbox"
+                aria-describedby="mic-description mic-default-hint"
+              />
+              Click-free routing using microphone permission</label
             >
-            <p class="muted subtle">
+            <p id="mic-default-hint" class="muted subtle">
+              Choose a named output to enable this option. System default needs
+              no microphone access.
+            </p>
+            <p id="mic-description" class="muted subtle">
               Optional. On each new matching page, briefly opens a microphone
               stream and immediately stops every track to expose the speakers.
               The extension does not process, save, or transmit microphone
@@ -151,7 +159,8 @@
           <h2>Backup &amp; restore</h2>
           <p class="muted">
             Export rule names and output names. Device permissions stay here;
-            authorize devices again after importing.
+            authorize devices again after importing. The optional microphone
+            workaround is always off after importing.
           </p>
           <div class="row">
             <button id="export" type="button">Export rules</button
@@ -179,14 +188,20 @@
         </p>
         <p class="subtle muted">
           Supports audio and video elements in the main page and open shadow
-          roots. Embedded players in frames and Web Audio are outside this first
-          release. Firefox can require device authorization again after
-          permission changes or a restart.
+          roots. Embedded players in frames and Web Audio are not supported.
+          Firefox can require device authorization again after permission
+          changes or a restart.
         </p>
       </section>
       <footer class="footer">
         Open source · MIT license · No analytics, accounts, or external
         services.
+        <a
+          href="https://github.com/xTnK/url-audio-router#readme"
+          target="_blank"
+          rel="noopener noreferrer"
+          >Help &amp; source</a
+        >
       </footer>
     </main>
     <script src="core.js"></script>

@@ -1,0 +1,15 @@
+name: Improvement idea
+description: Suggest a useful change to URL Audio Router.
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What would you like to do?
+      description: Explain the use case and what currently gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Suggested change
+      description: Describe your preferred behavior or alternatives you have considered.

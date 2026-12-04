@@ -90,6 +90,26 @@
     },
   );
   const roots = new Set([document]);
+  function observeRoot(root) {
+    observer.observe(root, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["src"],
+    });
+  }
+  function pruneRoots() {
+    let removed = false;
+    for (const root of roots)
+      if (root !== document && !root.host.isConnected) {
+        roots.delete(root);
+        removed = true;
+      }
+    if (removed) {
+      observer.disconnect();
+      for (const root of roots) observeRoot(root);
+    }
+  }
   const additions = new Set();
   let mediaChanged = false;
   const observer = new MutationObserver((records) => {
@@ -115,7 +135,13 @@
     scanTimer = setTimeout(() => {
       scanTimer = null;
       const before = router.entries.size;
-      for (const node of additions) if (node.isConnected) discover(node);
+      for (const node of additions) {
+        if (!node.isConnected) continue;
+        let parent = node.parentElement;
+        while (parent && !additions.has(parent)) parent = parent.parentElement;
+        // A parent scan already includes its descendants in this mutation batch.
+        if (!parent) discover(node);
+      }
       additions.clear();
       if (mediaChanged || before !== router.entries.size) requestRefresh();
       mediaChanged = false;
@@ -129,12 +155,7 @@
       router.track(root);
     if (root.shadowRoot && !roots.has(root.shadowRoot)) {
       roots.add(root.shadowRoot);
-      observer.observe(root.shadowRoot, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ["src"],
-      });
+      observeRoot(root.shadowRoot);
       discover(root.shadowRoot);
     }
     for (const element of root.querySelectorAll("*")) {
@@ -149,12 +170,7 @@
         element !== panel
       ) {
         roots.add(element.shadowRoot);
-        observer.observe(element.shadowRoot, {
-          childList: true,
-          subtree: true,
-          attributes: true,
-          attributeFilter: ["src"],
-        });
+        observeRoot(element.shadowRoot);
         discover(element.shadowRoot);
       }
     }
@@ -462,6 +478,7 @@
         refreshes: refreshCount,
         refreshPending: !!refreshPromise,
         followUpPending: refreshAgain,
+        observedRoots: roots.size,
         ...router.diagnostics(),
       },
     };
@@ -487,11 +504,11 @@
     const output = state.outputs.find((item) => item.id === rule.outputId);
     panel = document.createElement("div");
     panel.style.cssText =
-      "all:initial!important;position:fixed!important;right:24px!important;bottom:24px!important;z-index:2147483647!important;display:block!important";
+      "all:initial!important;position:fixed!important;right:16px!important;bottom:16px!important;z-index:2147483647!important;display:block!important";
     const shadow = panel.attachShadow({ mode: "closed" });
     const style = document.createElement("style");
     style.textContent =
-      ":host{color-scheme:dark}*{box-sizing:border-box}.card{width:340px;padding:22px;background:#182925;color:#f2f6ef;border:1px solid #60816b;border-radius:16px;box-shadow:0 16px 64px #0008;font:14px/1.5 system-ui,sans-serif}h2{font-size:18px;margin:6px 0 12px}p{overflow-wrap:anywhere}button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:10px 14px;background:#a9efbd;color:#14221a;font-weight:650}.close{float:right;background:transparent;color:#ddd;padding:0 6px;font-size:24px}.muted{color:#bacbbe;font-size:12px}button:disabled{opacity:.6;cursor:wait}";
+      ":host{color-scheme:dark}*{box-sizing:border-box}.card{width:min(340px,calc(100vw - 32px));max-height:calc(100vh - 32px);overflow:auto;padding:22px;background:#182925;color:#f2f6ef;border:1px solid #60816b;border-radius:16px;box-shadow:0 16px 64px #0008;font:14px/1.5 system-ui,sans-serif}h2{font-size:18px;margin:6px 0 12px}p{overflow-wrap:anywhere}button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:10px 14px;background:#a9efbd;color:#14221a;font-weight:650;max-width:100%}button:focus-visible{outline:2px solid #b4edbd;outline-offset:3px}.close{float:right;background:transparent;color:#ddd;padding:0 6px;font-size:24px}.muted{color:#bacbbe;font-size:12px}button:disabled{opacity:.6;cursor:wait}";
     const card = document.createElement("section");
     card.className = "card";
     card.setAttribute("role", "dialog");
@@ -500,11 +517,21 @@
     close.className = "close";
     close.textContent = "×";
     close.setAttribute("aria-label", "Close output selector");
-    close.onclick = () => {
+    const previousFocus = document.activeElement;
+    const closePanel = () => {
       panel.remove();
       panel = null;
+      if (previousFocus?.isConnected) previousFocus.focus();
       requestRefresh();
     };
+    close.onclick = closePanel;
+    shadow.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        closePanel();
+      }
+    });
     const heading = document.createElement("h2");
     heading.textContent = "Choose audio output";
     const text = document.createElement("p");
@@ -651,17 +678,15 @@
       },
       true,
     );
-  observer.observe(document, {
-    childList: true,
-    subtree: true,
-    attributes: true,
-    attributeFilter: ["src"],
-  });
+  observeRoot(document);
   navigator.mediaDevices?.addEventListener("devicechange", () =>
     requestRefresh(),
   );
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible") requestRefresh();
+    if (document.visibilityState === "visible") {
+      discover();
+      requestRefresh();
+    }
   });
   window.addEventListener("popstate", () => requestRefresh());
   window.addEventListener("hashchange", () => requestRefresh());
@@ -672,8 +697,12 @@
     }
   }, 1000);
   setInterval(() => {
+    pruneRoots();
     if (selected?.rule) {
-      discover();
+      // Mutations still discover new players in background tabs. Reserve the
+      // fallback whole-page scan for visible documents, where it can catch
+      // shadow roots attached later to an existing host.
+      if (document.visibilityState === "visible") discover();
       requestRefresh();
     }
   }, 5000);

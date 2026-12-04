@@ -84,6 +84,30 @@ test("saving registers only permitted websites and pausing unregisters them", as
   await app.send({ type: "save-config", config: { ...c, enabled: false } });
   assert.equal(app.registrations().length, 0);
 });
+
+test("an upgrade replaces stale persistent script dependencies even when hosts are unchanged", async () => {
+  const app = await setup(),
+    c = core.fresh();
+  c.rules.push({
+    id: "r",
+    name: "YouTube",
+    pattern: "https://*.youtube.com/*",
+    outputId: "default",
+    enabled: true,
+  });
+  app.granted.add("https://*.youtube.com/*");
+  await app.send({ type: "save-config", config: c });
+  // Model Firefox retaining the previous version's registered script list.
+  app.registrations()[0].js = ["core.js", "router.js", "content.js"];
+  await app.send({ type: "save-config", config: c });
+  assert.deepEqual(Array.from(app.registrations()[0].js), [
+    "core.js",
+    "router.js",
+    "input-access.js",
+    "content.js",
+  ]);
+  assert.equal(app.registrations()[0].runAt, "document_start");
+});
 test("device grants use sender origin, require a matching rule, and survive stale editor saves", async () => {
   const app = await setup(),
     c = core.fresh();
