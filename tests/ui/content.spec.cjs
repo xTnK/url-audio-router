@@ -1,94 +1,132 @@
 const { test, expect } = require("@playwright/test");
 const path = require("node:path");
-async function setup(page) {
+async function setup(page, { freshPermission = false, rotateId = false } = {}) {
   await page.route("https://router.test/**", (route) =>
     route.fulfill({
       contentType: "text/html",
       body: '<!doctype html><html><head><title>Routing fixture</title></head><body><video id="player"></video></body></html>',
     }),
   );
-  await page.addInitScript(() => {
-    const sinks = new WeakMap();
-    window.fixture = {
-      allowed: true,
-      available: true,
-      blocked: false,
-      messages: [],
-      storageListeners: [],
-      calls: [],
-      config: {
-        schema: 1,
-        enabled: true,
-        outputs: [{ id: "speaker", name: "Bluetooth speaker" }],
-        rules: [
-          {
-            id: "r",
-            name: "Music",
-            pattern: "https://router.test/music/*",
-            outputId: "speaker",
-            enabled: true,
-          },
-        ],
-        grants: {
-          "https://router.test": {
-            speaker: { deviceId: "bluetooth-origin-id", label: "Speaker" },
+  await page.addInitScript(
+    ({ freshPermission, rotateId }) => {
+      // Expose only test-created shadow UI to accessibility locators.
+      // Production keeps its panels closed; real Firefox tests cover that form.
+      const attachShadow = Element.prototype.attachShadow;
+      Element.prototype.attachShadow = function (options) {
+        return attachShadow.call(this, { ...options, mode: "open" });
+      };
+      const sinks = new WeakMap();
+      window.fixture = {
+        allowed: true,
+        available: true,
+        exposed: !freshPermission,
+        rotateId,
+        selectionRequests: [],
+        stallSelection: false,
+        blocked: false,
+        messages: [],
+        storageListeners: [],
+        calls: [],
+        config: {
+          schema: 1,
+          enabled: true,
+          outputs: [{ id: "speaker", name: "Bluetooth speaker" }],
+          rules: [
+            {
+              id: "r",
+              name: "Music",
+              pattern: "https://router.test/music/*",
+              outputId: "speaker",
+              enabled: true,
+            },
+          ],
+          grants: {
+            "https://router.test": {
+              speaker: { deviceId: "bluetooth-origin-id", label: "Speaker" },
+            },
           },
         },
-      },
-    };
-    Object.defineProperty(HTMLMediaElement.prototype, "sinkId", {
-      configurable: true,
-      get() {
-        return sinks.get(this) || "";
-      },
-    });
-    HTMLMediaElement.prototype.setSinkId = async function (id) {
-      fixture.calls.push(id);
-      if (id && fixture.blocked)
-        throw new DOMException("Blocked", "NotAllowedError");
-      if (id && !fixture.available)
-        throw new DOMException("Unavailable", "NotFoundError");
-      sinks.set(this, id);
-    };
-    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
-      configurable: true,
-      value: async () =>
-        fixture.available
-          ? [
-              {
-                kind: "audiooutput",
-                deviceId: "bluetooth-origin-id",
-                label: "Speaker",
-              },
-            ]
-          : [],
-    });
-    Object.defineProperty(navigator.mediaDevices, "selectAudioOutput", {
-      configurable: true,
-      value: async () => ({
-        kind: "audiooutput",
-        deviceId: "bluetooth-origin-id",
-        label: "Speaker",
-      }),
-    });
-    window.browser = {
-      runtime: {
-        sendMessage: async (message) =>
-          message.type === "site-access"
-            ? fixture.allowed
-            : structuredClone(fixture.config),
-        onMessage: { addListener: (fn) => fixture.messages.push(fn) },
-      },
-      storage: {
-        onChanged: { addListener: (fn) => fixture.storageListeners.push(fn) },
-      },
-    };
-    fixture.status = () => fixture.messages[0]({ type: "status" });
-    fixture.change = () =>
-      fixture.storageListeners.forEach((fn) =>
-        fn({ config: { newValue: structuredClone(fixture.config) } }, "local"),
-      );
-  });
+      };
+      Object.defineProperty(HTMLMediaElement.prototype, "sinkId", {
+        configurable: true,
+        get() {
+          return sinks.get(this) || "";
+        },
+      });
+      HTMLMediaElement.prototype.setSinkId = async function (id) {
+        fixture.calls.push(id);
+        if (id && fixture.blocked)
+          throw new DOMException("Blocked", "NotAllowedError");
+        if (id && (!fixture.available || !fixture.exposed))
+          throw new DOMException("Unavailable", "NotFoundError");
+        sinks.set(this, id);
+      };
+      Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+        configurable: true,
+        value: async () =>
+          fixture.available && fixture.exposed
+            ? [
+                {
+                  kind: "audiooutput",
+                  deviceId: fixture.rotateId
+                    ? "rotated-origin-id"
+                    : "bluetooth-origin-id",
+                  label: "Speaker",
+                },
+              ]
+            : [],
+      });
+      Object.defineProperty(navigator.mediaDevices, "selectAudioOutput", {
+        configurable: true,
+        value: async (options) => {
+          fixture.selectionRequests.push({
+            deviceId: options?.deviceId,
+            activated: navigator.userActivation.isActive,
+          });
+          if (fixture.stallSelection) return new Promise(() => {});
+          if (!navigator.userActivation.isActive)
+            throw new DOMException(
+              "A page gesture is required",
+              "InvalidStateError",
+            );
+          fixture.exposed = true;
+          return {
+            kind: "audiooutput",
+            deviceId: fixture.rotateId
+              ? "rotated-origin-id"
+              : "bluetooth-origin-id",
+            label: "Speaker",
+          };
+        },
+      });
+      window.browser = {
+        runtime: {
+          sendMessage: async (message) => {
+            if (message.type === "site-access") return fixture.allowed;
+            if (message.type === "grant-output")
+              fixture.config.grants[location.origin][message.outputId] = {
+                deviceId: message.deviceId,
+                label: message.label,
+              };
+            return structuredClone(fixture.config);
+          },
+          onMessage: { addListener: (fn) => fixture.messages.push(fn) },
+        },
+        storage: {
+          onChanged: { addListener: (fn) => fixture.storageListeners.push(fn) },
+        },
+      };
+      fixture.status = () => fixture.messages[0]({ type: "status" });
+      fixture.change = () =>
+        fixture.storageListeners.forEach((fn) =>
+          fn(
+            { config: { newValue: structuredClone(fixture.config) } },
+            "local",
+          ),
+        );
+    },
+    { freshPermission, rotateId },
+  );
   await page.goto("https://router.test/music/song");
   for (const file of ["core.js", "router.js", "content.js"])
     await page.addScriptTag({
@@ -97,7 +135,7 @@ async function setup(page) {
   await expect.poll(() => page.evaluate(() => fixture.messages.length)).toBe(1);
   await expect
     .poll(() => page.evaluate(async () => (await fixture.status()).kind))
-    .toBe("routed");
+    .toBe(freshPermission ? "activation" : "routed");
 }
 test("Bluetooth loss with an unchanged sink ID falls back and reconnects", async ({
   page,
@@ -206,4 +244,93 @@ test("revoking website access releases players in an already open page", async (
   expect(
     await page.locator("#player").evaluate((player) => player.sinkId),
   ).toBe("");
+});
+test("a new same-origin tab restores its saved speaker on a normal page click", async ({
+  page,
+  context,
+}) => {
+  await setup(page);
+  const newTab = await context.newPage();
+  await setup(newTab, { freshPermission: true });
+  expect(await newTab.evaluate(() => fixture.selectionRequests)).toEqual([]);
+  await expect(newTab.locator("#url-audio-router-resume")).toBeVisible();
+  await newTab.locator("#player").click();
+  await expect
+    .poll(() => newTab.evaluate(async () => (await fixture.status()).kind))
+    .toBe("routed");
+  expect(
+    await newTab.locator("#player").evaluate((player) => player.sinkId),
+  ).toBe("bluetooth-origin-id");
+  expect(await newTab.evaluate(() => fixture.selectionRequests)).toEqual([
+    { deviceId: "bluetooth-origin-id", activated: true },
+  ]);
+  await expect(newTab.locator("#url-audio-router-resume")).toHaveCount(0);
+});
+test("restoration saves a rotated device ID and the autoplay button uses a real gesture", async ({
+  page,
+}) => {
+  await setup(page, { freshPermission: true, rotateId: true });
+  await page.locator("#url-audio-router-resume").click();
+  await expect
+    .poll(() => page.evaluate(async () => (await fixture.status()).kind))
+    .toBe("routed");
+  expect(
+    await page.evaluate(
+      () => fixture.config.grants[location.origin].speaker.deviceId,
+    ),
+  ).toBe("rotated-origin-id");
+  expect(
+    await page.locator("#player").evaluate((player) => player.sinkId),
+  ).toBe("rotated-origin-id");
+});
+test("manual choice opens the picker once and recovers from an unanswered Firefox request", async ({
+  page,
+}) => {
+  await setup(page, { freshPermission: true });
+  await page.clock.install();
+  await page.evaluate(async () => {
+    fixture.stallSelection = true;
+    await fixture.messages[0]({ type: "choose-output" });
+  });
+  const choose = page.getByRole("button", {
+    name: "Choose device in Firefox",
+    exact: true,
+  });
+  await choose.click();
+  expect(await page.evaluate(() => fixture.selectionRequests.length)).toBe(1);
+  expect(
+    await page.evaluate(() => fixture.selectionRequests[0].deviceId),
+  ).toBeUndefined();
+  await page.clock.fastForward(13000);
+  await expect(
+    page.getByText("Firefox has not completed the speaker request.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  await expect(choose).toBeEnabled();
+  await choose.click();
+  await expect(
+    page.getByText("Firefox already has a speaker request pending.", {
+      exact: false,
+    }),
+  ).toBeVisible();
+  expect(await page.evaluate(() => fixture.selectionRequests.length)).toBe(1);
+});
+test("a hidden tab does not wait indefinitely for device enumeration", async ({
+  page,
+}) => {
+  await setup(page);
+  await page.evaluate(() => {
+    Object.defineProperty(document, "visibilityState", {
+      configurable: true,
+      value: "hidden",
+    });
+    Object.defineProperty(navigator.mediaDevices, "enumerateDevices", {
+      configurable: true,
+      value: () => new Promise(() => {}),
+    });
+  });
+  expect(await page.evaluate(async () => (await fixture.status()).kind)).toBe(
+    "routed",
+  );
 });

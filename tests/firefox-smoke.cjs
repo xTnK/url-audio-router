@@ -98,7 +98,8 @@ async function run() {
       "extensions.webextensions.uuids",
       JSON.stringify({ [ID]: UUID }),
     )
-    .setPreference("network.dns.disableIPv6", true);
+    .setPreference("network.dns.disableIPv6", true)
+    .setPreference("security.notification_enable_delay", 0);
   if (process.env.FIREFOX_BINARY) options.setBinary(process.env.FIREFOX_BINARY);
   options.setAcceptInsecureCerts(true);
   driver = await new Builder()
@@ -144,9 +145,10 @@ async function run() {
   await driver.switchTo().newWindow("tab");
   await extensionPage();
   const controlHandle = await driver.getWindowHandle();
-  async function status() {
+  async function status(url = "https://localhost/*") {
     return evaluate(
-      'const tabs=await browser.tabs.query({url:"https://localhost/*"}); return await browser.tabs.sendMessage(tabs[0].id,{type:"status"},{frameId:0});',
+      'const tabs=await browser.tabs.query({url:arguments[0]}); return await browser.tabs.sendMessage(tabs[0].id,{type:"status"},{frameId:0});',
+      url,
     );
   }
   let result = await status();
@@ -187,6 +189,62 @@ async function run() {
   console.log(
     "PASS: options-page Select real device opens the picker on the matching website",
   );
+  if (process.env.UAR_TEST_AUDIO_OUTPUT === "1") {
+    const host = await driver.findElement(By.css('div[style*="2147483647"]'));
+    const shadow = await host.getShadowRoot();
+    await (await shadow.findElement(By.css("button:not(.close)"))).click();
+    await driver.setContext("chrome");
+    await driver.wait(
+      () =>
+        driver.executeScript(
+          'return !!PopupNotifications.getNotification("webRTC-shareDevices",gBrowser.selectedBrowser);',
+        ),
+      10000,
+    );
+    await driver.executeScript(
+      'const list=document.getElementById("webRTC-selectSpeaker-richlistbox"); if (!list?.children.length) throw new Error("No physical output devices are available for this optional test."); list.selectedIndex=list.children.length>1?1:0; document.getElementById("webRTC-shareDevices-notification").button.click();',
+    );
+    await driver.setContext("content");
+    await driver.switchTo().window(controlHandle);
+    await driver.wait(async () => (await status()).kind === "routed", 10000);
+    const assigned = await evaluate(
+      'const config=await browser.runtime.sendMessage({type:"get-config"}); return config.grants["https://localhost"].speaker.deviceId;',
+    );
+    await driver.switchTo().newWindow("tab");
+    const freshHandle = await driver.getWindowHandle();
+    await driver.get("https://localhost/fresh-tab");
+    await driver.switchTo().window(controlHandle);
+    assert.equal(
+      (await status("https://localhost/fresh-tab")).kind,
+      "activation",
+    );
+    await driver.switchTo().window(freshHandle);
+    await (await driver.findElement(By.css("h1"))).click();
+    await driver.wait(
+      async () =>
+        (await driver.executeScript(
+          'return document.getElementById("first").sinkId;',
+        )) === assigned,
+      10000,
+    );
+    await driver.switchTo().window(controlHandle);
+    await driver.wait(
+      async () =>
+        (await status("https://localhost/fresh-tab")).kind === "routed",
+      10000,
+    );
+    await driver.switchTo().window(freshHandle);
+    assert.equal(
+      await driver.executeScript(
+        'return document.getElementById("first").sinkId;',
+      ),
+      assigned,
+    );
+    await driver.close();
+    console.log(
+      "PASS: real output permission is restored in a fresh same-origin tab on a normal page click, without repeating the device picker",
+    );
+  }
   await driver.switchTo().window(controlHandle);
   c.enabled = false;
   await evaluate(

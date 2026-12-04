@@ -21,6 +21,10 @@ Requires **Firefox Desktop 140 or newer**. No Windows service or native companio
 
 The extension saves the selected device for that website and reapplies it to matching media. Leave Firefox's Windows output on your usual device so unmatched sites such as X continue to use it.
 
+**New tabs need a page interaction.** Firefox remembers the device permission but requires `selectAudioOutput({ deviceId })` again in each document, during a user gesture. On a new matching tab, the extension reuses your saved choice when you click the page or press a key. You should not need to reopen the device list while that permission remains valid. Autoplay that starts before any page interaction can use the default output; click the on-page **Use … in this tab** button to restore the speaker. Clicking a browser tab or address bar is not a page interaction.
+
+If **Choose device in Firefox** appears to wait without showing a dialog, check the speaker icon in Firefox's address bar and keep the page in the foreground. After 12 seconds the panel explains recovery and releases its busy cursor. If the native request remains unanswered, reload the website before trying again; Firefox does not provide an API to cancel that request safely. The extension prevents overlapping native picker requests.
+
 Typing **SONOS** does not discover or connect a speaker. Connect the speaker to this PC first and confirm it is available under **Windows Settings → System → Sound → Output**. Then select it in Firefox's device picker. A Sonos speaker available only through Spotify's direct-control device menu is a different connection method; this extension cannot cast browser audio to it over that connection. The editor shows saved hardware selections separately from the label you typed; a saved selection does not prove the device is currently connected.
 
 **A temporary add-on unloads when Firefox closes.** Use **Export rules** before removing or reloading a temporary installation; development reloads can reset temporary-extension storage. For a permanent installation in standard Firefox, obtain a Mozilla-signed XPI. A public GitHub repository or unsigned ZIP alone does not provide a permanent Firefox installation. See [docs/RELEASING.md](docs/RELEASING.md).
@@ -45,7 +49,7 @@ Only HTTPS URLs are supported. Hostnames are case-insensitive; paths and query s
 - When an authorized output disappears, temporarily uses the system default and keeps the saved preference. It retries the exact saved device ID when it becomes available; it never guesses a device from its name.
 - Pausing routing, disabling/removing a rule, or navigating out of a match restores the original output of players the extension managed.
 - Output names are shared across rules, but device authorizations are **per origin**. For example, www.youtube.com and music.youtube.com must each be authorized separately. Firefox device IDs cannot safely be reused across unrelated sites.
-- Firefox may require device authorization again after restarts, permission changes, clearing site data, or removing and re-pairing a Bluetooth device. Use **Choose output on this site** again. The extension cannot bypass this requirement.
+- Each new document must reopen its saved output permission through a real page interaction; the extension does this on a trusted page click or keypress. Firefox may require a fresh device choice after permission changes, clearing site data, or removing and re-pairing a Bluetooth device. Use **Choose output on this site** again in that case. The extension cannot bypass these requirements.
 - Firefox or a website's `speaker-selection` Permissions Policy may block output selection. No microphone permission or `about:config` change is requested by this project.
 - Embedded iframe players, closed shadow roots, detached players that never enter the document, and Web Audio (`AudioContext`) are outside version 0.1's scope. Browser-internal/restricted pages and private browsing are not supported in this release. A route can apply after a brief sound from the previous/default device; this is not a guarantee of silent switching.
 - This extension controls browser content only. It does not route desktop applications or take over a Bluetooth speaker connected to another computer or phone.
@@ -95,6 +99,8 @@ npm run test:firefox
 ```
 
 This starts installed Firefox headlessly with a new temporary profile, temporarily installs a test copy of the add-on, and checks real registration, content-script messaging, dynamic media, authorization status, the selector panel, and pause behavior. It does not play sound or modify your personal Firefox profile. The fixture pregrants only `https://localhost/*`; production permissions remain optional.
+
+Set `UAR_TEST_AUDIO_OUTPUT=1` to additionally exercise the real native speaker picker with an available output in the isolated profile, then open a fresh same-origin tab and verify a normal page click restores that exact device ID without reopening the picker. This optional check requires an available Windows/system audio device and still plays no sound.
 
 The test needs Firefox, OpenSSL, free loopback port **443**, and network access on the first run so Selenium Manager can obtain geckodriver. On Windows it defaults to Git for Windows' OpenSSL. Set `OPENSSL` or `FIREFOX_BINARY` when needed. On Linux, binding port 443 may require an environment specifically configured to permit it; do not run the browser as root just to run this optional test. The regular unit/UI checks use no privileged ports. Selenium's Firefox integration is development-only.
 

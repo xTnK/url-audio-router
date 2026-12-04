@@ -16,7 +16,52 @@
     scanTimer = null,
     routeError = null,
     successes = 0,
-    refreshChain = Promise.resolve();
+    refreshChain = Promise.resolve(),
+    needsActivation = false,
+    restoring = null,
+    restoreError = null,
+    resumeHost = null,
+    pickerRequest = null;
+  const exposedIds = new Set();
+  const restoreAttempts = new Set();
+  function withTimeout(promise, milliseconds, message) {
+    let timer;
+    return Promise.race([
+      promise,
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(Object.assign(new Error(message), { name: "TimeoutError" })),
+          milliseconds,
+        );
+      }),
+    ]).finally(() => clearTimeout(timer));
+  }
+  function selectOutput(options) {
+    if (pickerRequest)
+      throw new Error(
+        "Firefox already has a speaker request pending. Finish it in the address bar, or reload this tab to cancel it.",
+      );
+    // Retain the native-request lock even after a timeout: the browser operation
+    // cannot be cancelled, so another request must not be stacked behind it.
+    const request = Promise.resolve(
+      navigator.mediaDevices.selectAudioOutput(options),
+    );
+    pickerRequest = request;
+    request.then(
+      () => {
+        if (pickerRequest === request) pickerRequest = null;
+      },
+      () => {
+        if (pickerRequest === request) pickerRequest = null;
+      },
+    );
+    return withTimeout(
+      request,
+      12000,
+      "Firefox has not completed the speaker request. Check the speaker icon in the address bar. If no chooser is visible, reload this tab before trying again.",
+    );
+  }
   const supported =
     typeof HTMLMediaElement.prototype.setSinkId === "function" &&
     typeof navigator.mediaDevices?.selectAudioOutput === "function";
@@ -87,6 +132,19 @@
         message: "Choose this output on this website once to authorize it.",
         count,
       };
+    if (restoring)
+      return {
+        kind: "restoring",
+        message: "Restoring this tab's saved speaker permission…",
+        count,
+      };
+    if (needsActivation && !restoreError)
+      return {
+        kind: "activation",
+        message:
+          "Firefox needs a page interaction to restore the saved speaker in this new tab. Click the page or press a key. Autoplay uses the default output until then.",
+        count,
+      };
     if (routeError) {
       const messages = {
         NotAllowedError:
@@ -95,6 +153,8 @@
           "The saved output is unavailable. Using the system default and retrying. If it is connected, choose it again to renew Firefox's permission.",
         AbortError:
           "Firefox could not switch the output. Retrying automatically.",
+        TimeoutError:
+          "Firefox did not complete the speaker request. Check the speaker icon in the address bar, or reload this tab to retry.",
       };
       return {
         kind: "error",
@@ -119,21 +179,133 @@
     );
     routeError = null;
     successes = 0;
+    needsActivation = false;
     if (supported) {
       const target =
         selected.rule && !selected.needsAuthorization ? selected.sinkId : null;
       let missing = false;
       if (target) {
-        const devices = await navigator.mediaDevices.enumerateDevices();
+        // enumerateDevices may remain pending while a document is hidden.
+        // Keep its existing route instead of blocking status/picker messages.
+        let devices = [];
+        if (document.visibilityState === "visible") {
+          try {
+            devices = await withTimeout(
+              navigator.mediaDevices.enumerateDevices(),
+              2000,
+              "Device enumeration is waiting for Firefox.",
+            );
+          } catch {
+            devices = [...exposedIds].map((deviceId) => ({
+              kind: "audiooutput",
+              deviceId,
+            }));
+          }
+        } else
+          devices = [...exposedIds].map((deviceId) => ({
+            kind: "audiooutput",
+            deviceId,
+          }));
+        for (const device of devices)
+          if (device.kind === "audiooutput") exposedIds.add(device.deviceId);
         missing = !devices.some(
           (device) =>
             device.kind === "audiooutput" && device.deviceId === target,
         );
+        needsActivation = missing && !exposedIds.has(target);
       }
       await router.route(missing ? "" : target);
-      if (missing) routeError = { name: "NotFoundError" };
+      if (missing && !needsActivation) routeError = { name: "NotFoundError" };
+      if (needsActivation && restoreError) routeError = restoreError;
     }
     status = describe();
+    updateResumeButton();
+  }
+  function updateResumeButton() {
+    if (status.kind !== "activation" || panel) {
+      resumeHost?.remove();
+      resumeHost = null;
+      return;
+    }
+    if (resumeHost) return;
+    const output = state.outputs.find(
+      (item) => item.id === selected.rule.outputId,
+    );
+    resumeHost = document.createElement("div");
+    resumeHost.id = "url-audio-router-resume";
+    resumeHost.style.cssText =
+      "all:initial!important;position:fixed!important;right:24px!important;bottom:24px!important;z-index:2147483647!important;display:block!important";
+    const shadow = resumeHost.attachShadow({ mode: "closed" });
+    const style = document.createElement("style");
+    style.textContent =
+      "button{max-width:320px;padding:12px 16px;border:1px solid #60816b;border-radius:12px;background:#182925;color:#b4edbd;box-shadow:0 8px 30px #0006;font:600 14px/1.4 system-ui,sans-serif;cursor:pointer}button:focus-visible{outline:2px solid #b4edbd;outline-offset:3px}";
+    const button = document.createElement("button");
+    button.textContent = `Use ${output?.name || "saved speaker"} in this tab`;
+    button.onclick = restoreSavedOutput;
+    shadow.append(style, button);
+    document.documentElement.append(resumeHost);
+  }
+  function restoreSavedOutput() {
+    if (
+      !supported ||
+      !accessGranted ||
+      restoring ||
+      pickerRequest ||
+      panel ||
+      navigator.userActivation?.isActive === false
+    )
+      return;
+    const target = UARCore.resolve(state, location.href);
+    if (!target.rule || !target.sinkId || exposedIds.has(target.sinkId)) return;
+    const key = `${target.rule.outputId}:${target.sinkId}`;
+    if (restoreAttempts.has(key)) return;
+    restoreAttempts.add(key);
+    restoreError = null;
+    let selection;
+    try {
+      // Must run synchronously in a trusted page gesture, before any await.
+      // Firefox reuses its persisted permission when this exact device remains allowed.
+      selection = selectOutput({
+        deviceId: target.sinkId,
+      });
+    } catch (error) {
+      restoreError = error;
+      requestRefresh();
+      return;
+    }
+    const operation = Promise.resolve(selection)
+      .then(async (device) => {
+        if (!device.deviceId || device.deviceId === "default")
+          throw new Error("Choose a specific speaker to restore this route.");
+        const current = UARCore.resolve(state, location.href);
+        if (
+          current.rule?.id !== target.rule.id ||
+          current.rule?.outputId !== target.rule.outputId
+        )
+          return;
+        exposedIds.add(device.deviceId);
+        const previous = state.grants[location.origin]?.[target.rule.outputId];
+        if (
+          device.deviceId !== previous?.deviceId ||
+          device.label !== previous?.label
+        )
+          state = await browser.runtime.sendMessage({
+            type: "grant-output",
+            outputId: target.rule.outputId,
+            deviceId: device.deviceId,
+            label: device.label,
+          });
+      })
+      .catch((error) => {
+        restoreError = error;
+        if (error.name === "InvalidStateError") restoreAttempts.delete(key);
+      })
+      .finally(() => {
+        if (restoring === operation) restoring = null;
+        requestRefresh();
+      });
+    restoring = operation;
+    requestRefresh();
   }
   function requestRefresh() {
     refreshChain = refreshChain.then(refresh).catch(() => {
@@ -151,17 +323,18 @@
       browser.runtime.sendMessage({ type: "site-access" }),
     ]);
     discover();
-    await requestRefresh();
+    requestRefresh();
   }
   function showPicker() {
     if (!accessGranted)
       throw new Error(
         "Allow this website in Manage rules before choosing an output.",
       );
-    if (!selected?.rule || selected.rule.outputId === "default")
+    const current = UARCore.resolve(state, location.href);
+    if (!current.rule || current.rule.outputId === "default")
       throw new Error("Add a rule for a named output first.");
     if (panel) panel.remove();
-    const rule = selected.rule;
+    const rule = current.rule;
     const output = state.outputs.find((item) => item.id === rule.outputId);
     panel = document.createElement("div");
     panel.style.cssText =
@@ -181,6 +354,7 @@
     close.onclick = () => {
       panel.remove();
       panel = null;
+      requestRefresh();
     };
     const heading = document.createElement("h2");
     heading.textContent = "Choose audio output";
@@ -191,7 +365,7 @@
     const note = document.createElement("p");
     note.className = "muted";
     note.textContent =
-      "The output name is a label. Select your actual speaker below; it must already be connected to this PC. No microphone access is requested.";
+      "Select the actual speaker to assign to this name. It must already be connected to this PC. No microphone access is requested.";
     button.onclick = async () => {
       try {
         if (!supported)
@@ -199,23 +373,31 @@
             "Audio output selection is unavailable. Check Firefox version and this site's speaker-selection policy.",
           );
         // Invoke synchronously in a real page click; popup messages do not carry activation.
-        const previous = state.grants[location.origin]?.[rule.outputId];
-        const selection = navigator.mediaDevices.selectAudioOutput(
-          previous?.deviceId ? { deviceId: previous.deviceId } : {},
-        );
+        // An explicit choice must open the picker. Passing the saved deviceId
+        // here can silently reuse it and prevents choosing another speaker.
+        const selection = selectOutput({});
         button.disabled = true;
+        button.textContent = "Waiting for Firefox…";
+        note.textContent =
+          "Choose a speaker in Firefox's address-bar popup. Keep this tab in the foreground.";
         const device = await selection;
         if (!device.deviceId || device.deviceId === "default")
           throw new Error(
             "Select a specific speaker or headset. Use the System default output in your rule to follow Windows.",
           );
+        exposedIds.add(device.deviceId);
+        restoreError = null;
         state = await browser.runtime.sendMessage({
           type: "grant-output",
           outputId: rule.outputId,
           deviceId: device.deviceId,
           label: device.label,
         });
-        await requestRefresh();
+        await withTimeout(
+          requestRefresh(),
+          4000,
+          "The device is saved, but Firefox has not finished routing audio. Reload this tab to retry.",
+        );
         note.textContent =
           status.kind === "routed"
             ? `Saved: “${output.name}” uses ${device.label || "the selected device"} on ${location.hostname}.`
@@ -228,6 +410,8 @@
             : error.message;
       } finally {
         button.disabled = false;
+        if (button.textContent === "Waiting for Firefox…")
+          button.textContent = "Choose device in Firefox";
       }
     };
     card.append(close, heading, text, button, note);
@@ -245,16 +429,29 @@
           return requestRefresh().then(() => true);
         });
     if (message.type === "status")
-      return ready.then(requestRefresh).then(() => ({
-        ...status,
-        rule: selected?.rule || null,
-        origin: location.origin,
-        outputName:
-          state.outputs.find((output) => output.id === selected?.rule?.outputId)
-            ?.name || "System default",
-      }));
+      return withTimeout(
+        ready.then(requestRefresh),
+        4000,
+        "Firefox is taking too long to update audio routing. Reload this tab to retry.",
+      )
+        .catch((error) => {
+          status = {
+            kind: "error",
+            message: error.message,
+            count: status.count,
+          };
+        })
+        .then(() => ({
+          ...status,
+          rule: selected?.rule || null,
+          origin: location.origin,
+          outputName:
+            state.outputs.find(
+              (output) => output.id === selected?.rule?.outputId,
+            )?.name || "System default",
+        }));
     if (message.type === "choose-output") {
-      return ready.then(requestRefresh).then(showPicker);
+      return ready.then(showPicker);
     }
   });
   browser.storage.onChanged.addListener((changes, area) => {
@@ -274,6 +471,14 @@
     true,
   );
   document.addEventListener("loadedmetadata", () => requestRefresh(), true);
+  for (const type of ["pointerdown", "pointerup", "keydown", "click"])
+    document.addEventListener(
+      type,
+      (event) => {
+        if (event.isTrusted) restoreSavedOutput();
+      },
+      true,
+    );
   observer.observe(document, {
     childList: true,
     subtree: true,
@@ -283,6 +488,9 @@
   navigator.mediaDevices?.addEventListener("devicechange", () =>
     requestRefresh(),
   );
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible") requestRefresh();
+  });
   window.addEventListener("popstate", () => requestRefresh());
   window.addEventListener("hashchange", () => requestRefresh());
   setInterval(() => {

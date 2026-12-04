@@ -6,6 +6,8 @@ let tab = null,
 const labels = {
   idle: "No route",
   authorization: "Choose device",
+  activation: "Click page to restore",
+  restoring: "Restoring speaker",
   routed: "Rule active",
   unsupported: "Unavailable",
   error: "Needs attention",
