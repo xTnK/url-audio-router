@@ -30,6 +30,13 @@ jobs:
           name: unsigned-firefox-extension-${{ runner.os }}
           path: dist/
           if-no-files-found: error
+      - uses: actions/download-artifact@v8
+        with:
+          name: unsigned-firefox-extension-${{ runner.os }}
+          path: verified-package/
+      - name: Verify the uploaded package can be downloaded intact
+        shell: bash
+        run: cd verified-package && sha256sum --check SHA256SUMS.txt
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -44,7 +51,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: unsigned-firefox-extension-Linux
           path: dist/
