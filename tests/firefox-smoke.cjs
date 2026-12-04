@@ -10,7 +10,8 @@ const firefox = require("selenium-webdriver/firefox");
 const UUID = "b677793e-6ba2-4414-8cce-37c64df461ea";
 const ID = "url-audio-router@xtnk.github.io";
 const extension = path.resolve(__dirname, "../extension");
-let driver, server, temporary;
+const autoMode = process.env.UAR_TEST_CLICK_FREE === "1";
+let driver, server, temporary, debugControl;
 async function acceptNativeSpeaker() {
   const host = await driver.findElement(By.css('div[style*="2147483647"]'));
   const shadow = await host.getShadowRoot();
@@ -138,6 +139,14 @@ async function run() {
     )
     .setPreference("network.dns.disableIPv6", true)
     .setPreference("security.notification_enable_delay", 0);
+  if (
+    autoMode ||
+    (process.env.UAR_PROBE_AUTO === "1" &&
+      process.env.UAR_PROBE_SYNTHETIC !== "1")
+  ) {
+    options.setPreference("media.navigator.streams.fake", true);
+    options.setPreference("media.navigator.permission.fake", true);
+  }
   if (process.env.FIREFOX_BINARY) options.setBinary(process.env.FIREFOX_BINARY);
   options.setAcceptInsecureCerts(true);
   driver = await new Builder()
@@ -183,9 +192,10 @@ async function run() {
   await driver.switchTo().newWindow("tab");
   await extensionPage();
   const controlHandle = await driver.getWindowHandle();
+  debugControl = controlHandle;
   async function status(url = "https://localhost/*") {
     return evaluate(
-      'const tabs=await browser.tabs.query({url:arguments[0]}); return await browser.tabs.sendMessage(tabs[0].id,{type:"status"},{frameId:0});',
+      'const value=arguments[0], requested=new URL(value); const tabs=await browser.tabs.query({url:value.includes("*")?value:requested.origin+"/*"}); const tab=tabs.find(tab=>{if(value.includes("*"))return true;const actual=new URL(tab.url);return actual.pathname===requested.pathname&&(!requested.searchParams.has("v")||actual.searchParams.get("v")===requested.searchParams.get("v"));}); if(!tab)throw new Error("The expected test page is not open after navigation."); return await browser.tabs.sendMessage(tab.id,{type:"status"},{frameId:0});',
       url,
     );
   }
@@ -238,6 +248,62 @@ async function run() {
     const assigned = await evaluate(
       'const config=await browser.runtime.sendMessage({type:"get-config"}); return config.grants["https://localhost"].speaker.deviceId;',
     );
+    if (process.env.UAR_PROBE_AUTO === "1") {
+      for (const mode of process.env.UAR_PROBE_SYNTHETIC === "1"
+        ? ["saved-speaker", "synthetic-constraint"]
+        : [
+            "saved-speaker",
+            "microphone-permission",
+            "brief-simulated-capture",
+          ]) {
+        await driver.switchTo().newWindow("tab");
+        const handle = await driver.getWindowHandle();
+        await driver.get(`https://localhost/probe-${mode}`);
+        if (mode !== "saved-speaker" && mode !== "synthetic-constraint") {
+          await driver.setContext("chrome");
+          await driver.executeScript(
+            'Services.perms.addFromPrincipal(gBrowser.selectedBrowser.contentPrincipal,"microphone",Ci.nsIPermissionManager.ALLOW_ACTION);',
+          );
+          await driver.setContext("content");
+        }
+        const probe = await evaluate(
+          `
+          const before = navigator.userActivation.isActive;
+          let ended = true;
+          if (arguments[0] === "brief-simulated-capture" || arguments[0] === "synthetic-constraint") {
+            const stream = await navigator.mediaDevices.getUserMedia({audio:true,video:false,...(arguments[0] === "synthetic-constraint" ? {fake:true} : {})});
+            const tracks=stream.getTracks(); tracks.forEach(track=>track.stop()); ended=tracks.every(track=>track.readyState==="ended");
+          }
+          const devices=await navigator.mediaDevices.enumerateDevices();
+          let switched=false, error=null;
+          try { await document.getElementById("first").setSinkId(arguments[1]); switched=true; } catch(e) { error=e.name; }
+          return {mode:arguments[0],activationBefore:before,activationAfter:navigator.userActivation.isActive,microphonePermission:(await navigator.permissions.query({name:"microphone"})).state,outputCount:devices.filter(device=>device.kind==="audiooutput").length,savedOutputVisible:devices.some(device=>device.deviceId===arguments[1]),allTracksStopped:ended,switched,error};
+        `,
+          mode,
+          assigned,
+        );
+        console.log("NO-CLICK PROBE:", JSON.stringify(probe));
+        await driver.close();
+        await driver.switchTo().window(controlHandle);
+      }
+    }
+    if (autoMode) {
+      await driver.switchTo().window(siteHandle);
+      await driver.setContext("chrome");
+      await driver.executeScript(
+        'Services.perms.addFromPrincipal(gBrowser.selectedBrowser.contentPrincipal,"microphone",Ci.nsIPermissionManager.ALLOW_ACTION);',
+      );
+      await driver.setContext("content");
+      await driver.switchTo().window(controlHandle);
+      const automatic = await evaluate(
+        'return await browser.runtime.sendMessage({type:"get-config"});',
+      );
+      automatic.rules[0].micUnlock = true;
+      await evaluate(
+        'return await browser.runtime.sendMessage({type:"save-config",config:arguments[0]});',
+        automatic,
+      );
+    }
     const freshTabs = [];
     for (
       let index = 0;
@@ -249,13 +315,15 @@ async function run() {
       freshTabs.push(freshHandle);
       const freshUrl = `https://localhost/fresh-tab-${index}`;
       await driver.get(freshUrl);
-      await driver.switchTo().window(controlHandle);
-      await driver.wait(
-        async () => (await status(freshUrl)).kind === "activation",
-        10000,
-      );
-      await driver.switchTo().window(freshHandle);
-      await (await driver.findElement(By.css("h1"))).click();
+      if (!autoMode) {
+        await driver.switchTo().window(controlHandle);
+        await driver.wait(
+          async () => (await status(freshUrl)).kind === "activation",
+          10000,
+        );
+        await driver.switchTo().window(freshHandle);
+        await (await driver.findElement(By.css("h1"))).click();
+      }
       await driver.wait(
         async () =>
           (await driver.executeScript(
@@ -293,8 +361,19 @@ async function run() {
         "Status must not wait for audio routing",
       );
       assert.equal(report.diagnostics.stalled, 0);
+      if (autoMode) {
+        assert.equal(report.diagnostics.inputAccess, "ready");
+        await driver.switchTo().window(freshHandle);
+        assert.equal(
+          await driver.executeScript(
+            "return navigator.userActivation.hasBeenActive;",
+          ),
+          false,
+        );
+        await driver.switchTo().window(controlHandle);
+      }
       console.log(
-        `PASS: stress tab ${index + 1}, decoded media, source replacement, DOM churn, saved output, responsive status`,
+        `PASS: stress tab ${index + 1}, decoded media, source replacement, DOM churn, saved output, responsive status${autoMode ? ", no page activation" : ""}`,
       );
     }
     for (const handle of freshTabs) {
@@ -302,7 +381,9 @@ async function run() {
       await driver.close();
     }
     console.log(
-      "PASS: real output permission is restored in a fresh same-origin tab on a normal page click, without repeating the device picker",
+      autoMode
+        ? "PASS: saved output restored in new documents without page activation, using opted-in temporary input"
+        : "PASS: real output permission is restored in a fresh same-origin tab on a normal page click, without repeating the device picker",
     );
   }
   if (process.env.UAR_TEST_YOUTUBE === "1") {
@@ -316,6 +397,7 @@ async function run() {
       pattern: "https://*.youtube.com/*",
       outputId: "speaker",
       enabled: true,
+      micUnlock: autoMode,
     });
     await evaluate(
       'return await browser.runtime.sendMessage({type:"save-config",config:arguments[0]});',
@@ -359,6 +441,13 @@ async function run() {
     );
     await driver.switchTo().window(youtubeHandle);
     await acceptNativeSpeaker();
+    if (autoMode) {
+      await driver.setContext("chrome");
+      await driver.executeScript(
+        'Services.perms.addFromPrincipal(gBrowser.selectedBrowser.contentPrincipal,"microphone",Ci.nsIPermissionManager.ALLOW_ACTION);',
+      );
+      await driver.setContext("content");
+    }
     await driver.switchTo().window(controlHandle);
     await driver.wait(
       async () => (await status("https://www.youtube.com/*")).kind === "routed",
@@ -383,7 +472,7 @@ async function run() {
       await driver.executeScript(
         'document.querySelectorAll("video").forEach(v=>{v.muted=true;v.pause()});',
       );
-      await (await driver.findElement(By.css("body"))).click();
+      if (!autoMode) await (await driver.findElement(By.css("body"))).click();
       await driver.wait(
         async () =>
           driver.executeScript(
@@ -396,8 +485,18 @@ async function run() {
         async () => (await status(url)).kind === "routed",
         10000,
       );
+      if (autoMode) {
+        await driver.switchTo().window(handle);
+        assert.equal(
+          await driver.executeScript(
+            "return navigator.userActivation.hasBeenActive;",
+          ),
+          false,
+        );
+        await driver.switchTo().window(controlHandle);
+      }
       console.log(
-        `PASS: live YouTube new video tab ${index + 1}, saved output restored`,
+        `PASS: live YouTube new video tab ${index + 1}, saved output restored${autoMode ? ", no page activation" : ""}`,
       );
       await driver.switchTo().window(handle);
       await driver.close();
@@ -432,7 +531,30 @@ async function run() {
   );
 }
 run()
-  .catch((error) => {
+  .catch(async (error) => {
+    if (driver) {
+      try {
+        await driver.setContext("content");
+        const details = await evaluate(
+          'return {url:location.href,title:document.title,activated:navigator.userActivation?.hasBeenActive,permission:await navigator.permissions.query({name:"microphone"}).then(p=>p.state),media:[...document.querySelectorAll("video")].map(v=>({ready:v.readyState,hasSink:!!v.sinkId,paused:v.paused,error:v.error?.message})),playerError:document.querySelector(".ytp-error-content-wrap")?.innerText};',
+        );
+        console.error("FAILED PAGE:", JSON.stringify(details));
+        if (debugControl) {
+          await driver.switchTo().window(debugControl);
+          console.error(
+            "FAILED ROUTING:",
+            JSON.stringify(
+              await evaluate(
+                'const tabs=await browser.tabs.query({url:arguments[0]}); return tabs[0] ? await browser.tabs.sendMessage(tabs[0].id,{type:"status"},{frameId:0}) : null;',
+                details.url,
+              ),
+            ),
+          );
+        }
+      } catch (diagnosticError) {
+        console.error("Diagnostic unavailable:", diagnosticError.message);
+      }
+    }
     console.error(error);
     process.exitCode = 1;
   })

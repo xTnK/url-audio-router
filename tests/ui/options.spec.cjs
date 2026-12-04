@@ -2,6 +2,36 @@ const { test, expect } = require("@playwright/test");
 const path = require("node:path");
 const fs = require("node:fs");
 const extension = path.resolve(__dirname, "../../extension");
+test("click-free microphone mode requires an explicit per-rule checkbox", async ({
+  page,
+}) => {
+  await setup(page);
+  await expect(
+    page.getByLabel("Click-free routing using microphone permission", {
+      exact: true,
+    }),
+  ).not.toBeChecked();
+  await page.getByLabel("Output name").fill("SONOS");
+  await page.getByRole("button", { name: "Add output", exact: true }).click();
+  await page
+    .getByLabel("Click-free routing using microphone permission", {
+      exact: true,
+    })
+    .check();
+  await addRule(page, "Automatic YouTube", "https://*.youtube.com/*", "SONOS");
+  await expect(page.locator("#rules")).toContainText(
+    "Click-free microphone workaround enabled",
+  );
+  await page
+    .locator("#rules article")
+    .getByRole("button", { name: "Edit", exact: true })
+    .click();
+  await expect(
+    page.getByLabel("Click-free routing using microphone permission", {
+      exact: true,
+    }),
+  ).toBeChecked();
+});
 async function setup(page) {
   await page.route("https://router.test/**", (route) => {
     const filename =

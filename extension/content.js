@@ -1,4 +1,4 @@
-/* global UARCore, UARMediaRouter */
+/* global UARCore, UARMediaRouter, UARInputAccess */
 (() => {
   "use strict";
   if (globalThis.__uarController) return;
@@ -74,6 +74,21 @@
     if (result.ok) successes++;
     else routeError = result;
   });
+  const inputAccess = new UARInputAccess(
+    navigator.mediaDevices,
+    navigator.permissions,
+    () => requestRefresh(),
+    4000,
+    () => {
+      const rule = UARCore.ruleFor(state, location.href);
+      return (
+        document.visibilityState === "visible" &&
+        accessGranted &&
+        rule?.micUnlock === true &&
+        rule.outputId !== "default"
+      );
+    },
+  );
   const roots = new Set([document]);
   const additions = new Set();
   let mediaChanged = false;
@@ -183,9 +198,16 @@
       };
     if (needsActivation && !restoreError)
       return {
-        kind: "activation",
+        kind:
+          selected.rule.micUnlock && inputAccess.state === "permission-needed"
+            ? "input-permission"
+            : "activation",
         message:
-          "Firefox needs a page interaction to restore the saved speaker in this new tab. Click the page or press a key. Autoplay uses the default output until then.",
+          selected.rule.micUnlock && inputAccess.state === "permission-needed"
+            ? "Allow microphone for automatic routing on this site, remembering the permission for future tabs. Until then, a page click can still restore the speaker."
+            : selected.rule.micUnlock && inputAccess.error
+              ? `Automatic routing could not open its temporary input: ${inputAccess.error.message} A page click can still restore the speaker.`
+              : "Firefox needs a page interaction to restore the saved speaker in this new tab. Click the page or press a key. Autoplay uses the default output until then.",
         count,
       };
     if (routeError) {
@@ -207,6 +229,13 @@
         count,
       };
     }
+    if (router.diagnostics().waitingForMedia)
+      return {
+        kind: "checking",
+        message:
+          "Waiting for the media player to initialize before applying the saved speaker.",
+        count,
+      };
     return {
       kind: "routed",
       message: count
@@ -238,6 +267,14 @@
         selected.rule && !selected.needsAuthorization ? selected.sinkId : null;
       let missing = false;
       if (target) {
+        if (
+          selected.rule.micUnlock &&
+          !exposedIds.has(target) &&
+          document.visibilityState === "visible"
+        ) {
+          phase = "opening temporary microphone input";
+          await inputAccess.ensure();
+        }
         phase = "enumerating devices";
         // enumerateDevices may remain pending while a document is hidden.
         // Keep its existing route instead of blocking status/picker messages.
@@ -266,14 +303,19 @@
           (device) =>
             device.kind === "audiooutput" && device.deviceId === target,
         );
-        needsActivation = missing && !exposedIds.has(target);
+        needsActivation =
+          missing &&
+          !exposedIds.has(target) &&
+          !(selected.rule.micUnlock && inputAccess.state === "ready");
       }
       if (startingKey !== routeKey()) {
         refreshAgain = true;
         return;
       }
       phase = "switching media";
-      await router.route(missing ? "" : target);
+      await router.route(missing ? "" : target, {
+        waitForMedia: selected.rule?.micUnlock === true,
+      });
       if (missing && !needsActivation) routeError = { name: "NotFoundError" };
       if (needsActivation && restoreError) routeError = restoreError;
     }
@@ -415,6 +457,7 @@
           ?.name || "System default",
       diagnostics: {
         version: controllerVersion,
+        inputAccess: selected?.rule?.micUnlock ? inputAccess.state : "disabled",
         phase,
         refreshes: refreshCount,
         refreshPending: !!refreshPromise,
@@ -470,8 +513,9 @@
     button.textContent = "Choose device in Firefox";
     const note = document.createElement("p");
     note.className = "muted";
-    note.textContent =
-      "Select the actual speaker to assign to this name. It must already be connected to this PC. No microphone access is requested.";
+    note.textContent = rule.micUnlock
+      ? "Click-free routing is enabled for this rule. Its optional microphone permission must be granted on each website once."
+      : "Select the actual speaker to assign to this name. It must already be connected to this PC. No microphone access is requested for this rule.";
     button.onclick = async () => {
       try {
         if (!supported)
@@ -521,6 +565,38 @@
       }
     };
     card.append(close, heading, text, button, note);
+    if (rule.micUnlock) {
+      const inputDescription = document.createElement("p");
+      inputDescription.className = "muted";
+      inputDescription.textContent =
+        "This briefly opens a microphone stream on each new page and immediately stops it. The website also gains microphone permission. Remember the permission in Firefox for future tabs.";
+      const inputButton = document.createElement("button");
+      inputButton.textContent = "Allow microphone for automatic routing";
+      inputButton.onclick = async () => {
+        inputButton.disabled = true;
+        try {
+          const fresh = UARCore.ruleFor(state, location.href);
+          if (!fresh?.micUnlock || fresh.id !== rule.id || !accessGranted)
+            throw new Error(
+              "This rule's microphone workaround is no longer enabled.",
+            );
+          const opened = await inputAccess.ensure(true);
+          if (!opened)
+            throw (
+              inputAccess.error ||
+              new Error("Microphone access was not granted.")
+            );
+          await requestRefresh();
+          inputDescription.textContent =
+            "The temporary input was stopped. With a remembered microphone permission, new tabs can restore the saved speaker without a click. Select your speaker above if it is not assigned yet.";
+        } catch (error) {
+          inputDescription.textContent = error.message;
+        } finally {
+          inputButton.disabled = false;
+        }
+      };
+      card.append(inputDescription, inputButton);
+    }
     shadow.append(style, card);
     document.documentElement.append(panel);
     button.focus();
@@ -565,6 +641,8 @@
     },
     true,
   );
+  for (const event of ["loadeddata", "canplay", "playing"])
+    document.addEventListener(event, () => requestRefresh(), true);
   for (const type of ["pointerdown", "pointerup", "keydown", "click"])
     document.addEventListener(
       type,

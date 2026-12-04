@@ -169,6 +169,8 @@ async function render() {
     const destination = document.createElement("p");
     destination.className = "muted subtle";
     destination.textContent = `→ ${state.outputs.find((item) => item.id === rule.outputId)?.name || "System default"}${rule.enabled ? "" : " · Disabled"}`;
+    if (rule.micUnlock)
+      destination.textContent += " · Click-free microphone workaround enabled";
     const setupStatus = document.createElement("p");
     setupStatus.className = "subtle";
     const saved = Object.entries(state.grants).filter(
@@ -203,6 +205,7 @@ async function render() {
         $("rule-name").value = rule.name;
         $("rule-pattern").value = rule.pattern;
         $("rule-output").value = rule.outputId;
+        $("rule-mic-unlock").checked = rule.micUnlock === true;
         $("form-title").textContent = "Edit rule";
         $("cancel-edit").hidden = false;
         $("rule-name").focus();
@@ -302,6 +305,8 @@ $("rule-form").addEventListener("submit", async (event) => {
       pattern,
       outputId: $("rule-output").value,
       enabled: existing?.enabled ?? true,
+      micUnlock:
+        $("rule-mic-unlock").checked && $("rule-output").value !== "default",
     };
     const rules = state.rules.some((item) => item.id === rule.id)
       ? state.rules.map((item) => (item.id === rule.id ? rule : item))

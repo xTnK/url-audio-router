@@ -48,7 +48,7 @@
               speaker.
             </p>
           </div>
-          <span class="pill">No microphone access</span>
+          <span class="pill">Microphone workaround is optional</span>
         </div>
         <form id="output-form" class="row">
           <label class="grow" for="output-name"
@@ -94,6 +94,25 @@
             only. A *.hostname also matches the hostname itself. URL fragments
             (#…) are ignored.</small
           >
+          <div class="card" style="margin: 0; padding: 16px">
+            <label class="inline-label"
+              ><input id="rule-mic-unlock" type="checkbox" /> Click-free routing
+              using microphone permission</label
+            >
+            <p class="muted subtle">
+              Optional. On each new matching page, briefly opens a microphone
+              stream and immediately stops every track to expose the speakers.
+              The extension does not process, save, or transmit microphone
+              audio. Granting this permission also lets the website request the
+              microphone. Leave this off to keep the click-to-restore method.
+            </p>
+            <p class="muted subtle">
+              After saving, select the rule's real device and use
+              <strong>Allow microphone for automatic routing</strong> on the
+              website. Remember the permission in Firefox for future tabs.
+              Imports always leave this option off.
+            </p>
+          </div>
           <div class="row">
             <button class="primary" type="submit" id="save-rule">
               Save rule &amp; allow website</button

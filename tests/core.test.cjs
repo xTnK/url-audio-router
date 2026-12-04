@@ -1,6 +1,15 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const core = require("../extension/core.js");
+test("microphone workaround defaults off and is never enabled through exports/imports", () => {
+  const c = config();
+  assert.equal(core.validate(c).rules[0].micUnlock, false);
+  c.rules[0].micUnlock = true;
+  assert.equal(core.validate(c).rules[0].micUnlock, true);
+  assert.equal(core.portable(c).rules[0].micUnlock, false);
+  c.rules[0].micUnlock = "yes";
+  assert.throws(() => core.validate(c));
+});
 const config = () => ({
   ...core.fresh(),
   outputs: [{ id: "speaker", name: "Speaker" }],

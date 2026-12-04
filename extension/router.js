@@ -9,6 +9,7 @@
       this.running = null;
       this.onResult = onResult;
       this.timeoutMs = timeoutMs;
+      this.waitForMedia = false;
     }
     track(media) {
       if (!this.entries.has(media))
@@ -65,6 +66,17 @@
       const entry = this.entries.get(media);
       const managed = this.target !== null;
       const target = managed ? this.target : entry.original;
+      if (
+        managed &&
+        target &&
+        this.waitForMedia &&
+        media.readyState < 2 &&
+        !media.srcObject
+      ) {
+        entry.deferred = true;
+        return;
+      }
+      entry.deferred = false;
       const needsRebind =
         managed && target && entry.applied && entry.rebind !== entry.bound;
       const rebind = entry.rebind;
@@ -97,7 +109,8 @@
         this.onResult({ ok: false, name: error.name, message: error.message });
       }
     }
-    route(target) {
+    route(target, options) {
+      if (options) this.waitForMedia = options.waitForMedia === true;
       this.target = target;
       this.revision++;
       if (!this.running)
@@ -135,6 +148,12 @@
         ).length,
         stalled: [...this.entries.values()].filter(
           (entry) => entry.pending?.expired,
+        ).length,
+        waitingForMedia: [...this.entries.values()].filter(
+          (entry) => entry.deferred,
+        ).length,
+        switchingToDefault: [...this.entries.values()].filter(
+          (entry) => entry.pending && entry.pending.target === "",
         ).length,
       };
     }

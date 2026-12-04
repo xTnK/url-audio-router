@@ -1,10 +1,10 @@
 # URL Audio Router
 
-Send website audio to the right speakers or headphones using ordered URL rules. A small, open-source Firefox extension with no runtime dependencies, accounts, analytics, or microphone permission.
+Send website audio to the right speakers or headphones using ordered URL rules. A small, open-source Firefox extension with no runtime dependencies, accounts, or analytics. Microphone access is off by default; an explicit per-rule workaround can enable click-free routing.
 
 For example: keep Windows and Firefox on your headphones, then send only `https://*.youtube.com/*` to your Bluetooth speaker. Spotify's separate Windows routing is unaffected.
 
-**Status: first release / experimental.** Automated checks cover routing behavior, the editor, and a real Firefox integration. Physical Bluetooth switching and individual websites still need testing on your hardware. This is not yet a Mozilla-signed add-on.
+**Status: experimental.** Automated checks cover routing behavior, the editor, and a real Firefox integration. Physical Bluetooth switching and individual websites still need testing on your hardware. This is not yet a Mozilla-signed add-on.
 
 ## Try it in Firefox
 
@@ -21,7 +21,20 @@ Requires **Firefox Desktop 140 or newer**. No Windows service or native companio
 
 The extension saves the selected device for that website and reapplies it to matching media. Leave Firefox's Windows output on your usual device so unmatched sites such as X continue to use it.
 
-**New tabs need a page interaction.** Firefox remembers the device permission but requires `selectAudioOutput({ deviceId })` again in each document, during a user gesture. On a new matching tab, the extension reuses your saved choice when you click the page or press a key. You should not need to reopen the device list while that permission remains valid. Autoplay that starts before any page interaction can use the default output; click the on-page **Use … in this tab** button to restore the speaker. Clicking a browser tab or address bar is not a page interaction.
+**Default mode needs a page interaction in new tabs.** Firefox remembers the device permission but requires `selectAudioOutput({ deviceId })` again in each document, during a user gesture. The extension reuses your saved choice when you click the page or press a key. Autoplay before that interaction can use the default output. The opt-in click-free mode below uses Firefox's microphone path to expose outputs without that interaction.
+
+## Click-free routing (optional microphone workaround)
+
+1. Edit your YouTube rule and enable **Click-free routing using microphone permission**. Save the rule.
+2. Open a matching website tab, then use **Select real device** beside the rule (or the toolbar popup's output button).
+3. In the on-page panel, click **Allow microphone for automatic routing**. In Firefox's native prompt, allow a microphone and remember the decision for future tabs.
+4. Select your speaker if it is not already assigned. New matching pages can then restore it without a page click when they become active.
+
+This option briefly opens an audio input stream on each new matching page, then **immediately stops every returned track**. The extension does not read, process, save, or transmit input audio. Firefox may briefly display its microphone indicator. Granting this permission also allows the website itself to request microphone access: enable it only for sites where you accept that permission. Permission alone is insufficient; the brief stream open is what exposes the speakers in the new document.
+
+Automatic requests run only for explicitly opted-in rules with a saved speaker, allowed website access, and an already-granted microphone permission. They do not silently prompt for missing permission. Background pages may wait until they become active. Device switching can still take a moment; this is not a guarantee that the first sound uses the target output.
+
+To disable it, uncheck the rule option. Revoke the website's microphone permission separately through Firefox's site-permission controls if you also want to remove that website's access. Imports always reset the workaround to **off**, including files that try to enable it; enable it manually again after restoring a backup. Existing v0.1 rules remain off when upgraded.
 
 If **Choose device in Firefox** appears to wait without showing a dialog, check the speaker icon in Firefox's address bar and keep the page in the foreground. After 12 seconds the panel explains recovery and releases its busy cursor. If the native request remains unanswered, reload the website before trying again; Firefox does not provide an API to cancel that request safely. The extension prevents overlapping native picker requests.
 
@@ -50,9 +63,9 @@ Only HTTPS URLs are supported. Hostnames are case-insensitive; paths and query s
 - When an authorized output disappears, temporarily uses the system default and keeps the saved preference. It retries the exact saved device ID when it becomes available; it never guesses a device from its name.
 - Pausing routing, disabling/removing a rule, or navigating out of a match restores the original output of players the extension managed.
 - Output names are shared across rules, but device authorizations are **per origin**. For example, www.youtube.com and music.youtube.com must each be authorized separately. Firefox device IDs cannot safely be reused across unrelated sites.
-- Each new document must reopen its saved output permission through a real page interaction; the extension does this on a trusted page click or keypress. Firefox may require a fresh device choice after permission changes, clearing site data, or removing and re-pairing a Bluetooth device. Use **Choose output on this site** again in that case. The extension cannot bypass these requirements.
-- Firefox or a website's `speaker-selection` Permissions Policy may block output selection. No microphone permission or `about:config` change is requested by this project.
-- Embedded iframe players, closed shadow roots, detached players that never enter the document, and Web Audio (`AudioContext`) are outside version 0.1's scope. Browser-internal/restricted pages and private browsing are not supported in this release. A route can apply after a brief sound from the previous/default device; this is not a guarantee of silent switching.
+- Default mode restores each new document's saved output permission on a trusted page click or keypress. The optional microphone workaround above can expose the saved speaker without that interaction. Firefox may require a fresh device choice after permission changes, clearing site data, or removing and re-pairing a Bluetooth device. Use **Choose output on this site** again in that case.
+- Firefox or a website's Permissions Policy may block speaker selection or the optional microphone workaround. No `about:config` change is needed. Ordinary click-to-restore routing does not request microphone access.
+- Embedded iframe players, closed shadow roots, detached players that never enter the document, and Web Audio (`AudioContext`) are outside this release's scope. Browser-internal/restricted pages and private browsing are not supported in this release. A route can apply after a brief sound from the previous/default device; this is not a guarantee of silent switching.
 - This extension controls browser content only. It does not route desktop applications or take over a Bluetooth speaker connected to another computer or phone.
 
 ## Privacy and permissions
@@ -104,6 +117,8 @@ This starts installed Firefox headlessly with a new temporary profile, temporari
 Set `UAR_TEST_AUDIO_OUTPUT=1` to additionally exercise the real native speaker picker with an available output in the isolated profile, then open a fresh same-origin tab and verify a normal page click restores that exact device ID without reopening the picker. This optional check requires an available Windows/system audio device and still plays no sound.
 
 Set `UAR_STRESS_TABS=20` with the physical-output check to retain 20 fresh tabs while testing silent decoded media, source replacement, continuous DOM updates, and bounded status response times. If a SONOS-named output is available, the test selects it. Set `UAR_TEST_YOUTUBE=1` to additionally test the public Big Buck Bunny YouTube page and new tabs opened from visible related-video links. The live-site check uses an isolated, unsigned test extension with YouTube host access, mutes the players, and does not use your personal Firefox profile. Network availability, consent pages, and YouTube's own access restrictions can affect that optional check; no sign-in or access-challenge bypass is performed.
+
+Set `UAR_TEST_CLICK_FREE=1` with the physical-output check to test the opt-in path with a simulated input in the isolated test profile. It grants microphone permission only in that profile, asserts `navigator.userActivation.hasBeenActive === false` in fresh pages, and verifies routing to the selected physical speaker. `UAR_PROBE_AUTO=1` compares a saved output alone, a microphone permission alone, and a brief stopped simulated input. Test preferences that simulate input are never installed in the user's normal browser.
 
 The test needs Firefox, OpenSSL, free loopback port **443**, and network access on the first run so Selenium Manager can obtain geckodriver. On Windows it defaults to Git for Windows' OpenSSL. Set `OPENSSL` or `FIREFOX_BINARY` when needed. On Linux, binding port 443 may require an environment specifically configured to permit it; do not run the browser as root just to run this optional test. The regular unit/UI checks use no privileged ports. Selenium's Firefox integration is development-only.
 

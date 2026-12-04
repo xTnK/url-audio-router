@@ -1,6 +1,62 @@
 const { test, expect } = require("@playwright/test");
 const path = require("node:path");
-async function setup(page, { freshPermission = false, rotateId = false } = {}) {
+test("opt-in mode routes a fresh tab without activation and immediately stops its temporary input", async ({
+  page,
+}) => {
+  await setup(page, {
+    freshPermission: true,
+    micUnlock: true,
+    microphonePermission: "granted",
+  });
+  const result = await page.evaluate(async () => ({
+    activation: navigator.userActivation.isActive,
+    requests: fixture.inputRequests,
+    stopped: fixture.stoppedTracks,
+    picker: fixture.selectionRequests.length,
+    status: await fixture.status(),
+  }));
+  expect(result.activation).toBe(false);
+  expect(result.requests).toBe(1);
+  expect(result.stopped).toBe(1);
+  expect(result.picker).toBe(0);
+  expect(result.status.kind).toBe("routed");
+  expect(result.status.diagnostics.inputAccess).toBe("ready");
+});
+test("a stored microphone permission does not capture when the workaround is off", async ({
+  page,
+}) => {
+  await setup(page, { freshPermission: true, microphonePermission: "granted" });
+  expect(await page.evaluate(() => fixture.inputRequests)).toBe(0);
+});
+test("an opted-in rule does not silently prompt for a missing microphone permission", async ({
+  page,
+}) => {
+  await setup(page, { freshPermission: true, micUnlock: true });
+  expect(await page.evaluate(() => fixture.inputRequests)).toBe(0);
+  await page.evaluate(async () => {
+    await fixture.messages[0]({ type: "choose-output" });
+    fixture.microphonePermission = "granted";
+  });
+  await page
+    .getByRole("button", {
+      name: "Allow microphone for automatic routing",
+      exact: true,
+    })
+    .click();
+  await expect
+    .poll(() => page.evaluate(async () => (await fixture.status()).kind))
+    .toBe("routed");
+  expect(await page.evaluate(() => fixture.stoppedTracks)).toBe(1);
+});
+async function setup(
+  page,
+  {
+    freshPermission = false,
+    rotateId = false,
+    micUnlock = false,
+    microphonePermission = "prompt",
+  } = {},
+) {
   await page.route("https://router.test/**", (route) =>
     route.fulfill({
       contentType: "text/html",
@@ -8,7 +64,14 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
     }),
   );
   await page.addInitScript(
-    ({ freshPermission, rotateId }) => {
+    ({ freshPermission, rotateId, micUnlock, microphonePermission }) => {
+      // Playwright injection can carry activation in Chromium. Model a fresh
+      // inactive Firefox document explicitly; native Firefox tests also assert it.
+      if (micUnlock && microphonePermission === "granted")
+        Object.defineProperty(navigator, "userActivation", {
+          configurable: true,
+          value: { isActive: false, hasBeenActive: false },
+        });
       // Expose only test-created shadow UI to accessibility locators.
       // Production keeps its panels closed; real Firefox tests cover that form.
       const attachShadow = Element.prototype.attachShadow;
@@ -16,6 +79,10 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
         return attachShadow.call(this, { ...options, mode: "open" });
       };
       const sinks = new WeakMap();
+      Object.defineProperty(HTMLMediaElement.prototype, "readyState", {
+        configurable: true,
+        get: () => 4,
+      });
       window.fixture = {
         allowed: true,
         available: true,
@@ -24,6 +91,9 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
         selectionRequests: [],
         stallSelection: false,
         blocked: false,
+        microphonePermission,
+        inputRequests: 0,
+        stoppedTracks: 0,
         messages: [],
         storageListeners: [],
         calls: [],
@@ -38,6 +108,7 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
               pattern: "https://router.test/music/*",
               outputId: "speaker",
               enabled: true,
+              micUnlock,
             },
           ],
           grants: {
@@ -99,6 +170,27 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
           };
         },
       });
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        configurable: true,
+        value: async () => {
+          fixture.inputRequests++;
+          if (fixture.microphonePermission !== "granted")
+            throw new DOMException("Denied", "NotAllowedError");
+          fixture.exposed = true;
+          return {
+            getTracks: () => [
+              {
+                stop() {
+                  fixture.stoppedTracks++;
+                },
+              },
+            ],
+          };
+        },
+      });
+      navigator.permissions.query = async () => ({
+        state: fixture.microphonePermission,
+      });
       window.browser = {
         runtime: {
           sendMessage: async (message) => {
@@ -125,17 +217,25 @@ async function setup(page, { freshPermission = false, rotateId = false } = {}) {
           ),
         );
     },
-    { freshPermission, rotateId },
+    { freshPermission, rotateId, micUnlock, microphonePermission },
   );
   await page.goto("https://router.test/music/song");
-  for (const file of ["core.js", "router.js", "content.js"])
+  for (const file of ["core.js", "router.js", "input-access.js", "content.js"])
     await page.addScriptTag({
       path: path.resolve(__dirname, "../../extension", file),
     });
   await expect.poll(() => page.evaluate(() => fixture.messages.length)).toBe(1);
   await expect
     .poll(() => page.evaluate(async () => (await fixture.status()).kind))
-    .toBe(freshPermission ? "activation" : "routed");
+    .toBe(
+      freshPermission
+        ? micUnlock
+          ? microphonePermission === "granted"
+            ? "routed"
+            : "input-permission"
+          : "activation"
+        : "routed",
+    );
 }
 test("Bluetooth loss with an unchanged sink ID falls back and reconnects", async ({
   page,

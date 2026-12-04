@@ -13,6 +13,7 @@ const labels = {
   unsupported: "Unavailable",
   error: "Needs attention",
   checking: "Checking route",
+  "input-permission": "Allow automatic routing",
 };
 function bounded(promise, timeoutMs = 2000) {
   let timer;

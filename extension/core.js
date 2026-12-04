@@ -121,6 +121,7 @@
         typeof rule.enabled !== "boolean" ||
         typeof rule.name !== "string" ||
         rule.name.length > 100 ||
+        (rule.micUnlock !== undefined && typeof rule.micUnlock !== "boolean") ||
         (rule.outputId !== "default" && !ids.has(rule.outputId))
       )
         throw new Error("Invalid rule or missing output.");
@@ -132,6 +133,7 @@
         pattern: rule.pattern.trim(),
         outputId: rule.outputId,
         enabled: rule.enabled,
+        micUnlock: rule.micUnlock === true && rule.outputId !== "default",
       });
     }
     // Origin-specific device IDs are local only. Never infer one from a device name.
@@ -175,6 +177,7 @@
   function portable(config) {
     const copy = validate(config);
     copy.grants = {};
+    for (const rule of copy.rules) rule.micUnlock = false;
     return copy;
   }
   const api = {

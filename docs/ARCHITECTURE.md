@@ -36,7 +36,13 @@ Background reconciliation broadcasts to tabs concurrently with deadlines. A tab 
 
 The popup sends a message to display a small panel on the page. The panel's actual click handler calls `navigator.mediaDevices.selectAudioOutput()` synchronously, preserving the transient user activation required by Firefox. A popup-to-content message is not assumed to carry that activation. The background derives the grant origin from the content-script sender, not from caller-provided data.
 
-The panel does not request a microphone. Firefox's device picker and the website's `speaker-selection` policy remain in control. Embedding/iframes and AudioContext routing are intentionally outside the initial implementation.
+Ordinary routing does not request a microphone. Firefox's device picker and the website's `speaker-selection` policy remain in control. Embedding/iframes and AudioContext routing remain outside the implementation.
+
+## Optional click-free input exposure
+
+`rule.micUnlock` defaults to false. When opted in, a saved named output can be exposed without page activation by briefly opening `getUserMedia({ audio: true, video: false })`. Firefox's microphone permission alone does not expose the saved speaker in a fresh document. The helper stops every returned track before reporting success, reads no audio samples, shares concurrent requests, and stops tracks even from a result delivered after its deadline. It rechecks the live opt-in rule immediately before requesting input.
+
+Automatic access requires the Permissions API to report an existing microphone grant. Missing permission is never requested automatically; the explicitly labelled panel button performs initial authorization. A successful helper runs once per document. The input permission is a website permission, so the UI discloses that the website itself gains access. Disabling opt-in prevents future input requests but does not revoke Firefox's permission. Portable settings strip opt-in so importing a file cannot enable microphone use.
 
 ## References
 

@@ -1,6 +1,19 @@
 const { test } = require("node:test");
 const assert = require("node:assert/strict");
 const MediaRouter = require("../extension/router.js");
+test("click-free mode waits for decoded media before starting a native switch", async () => {
+  const router = new MediaRouter(),
+    a = media();
+  a.readyState = 0;
+  router.track(a);
+  await router.route("speaker", { waitForMedia: true });
+  assert.deepEqual(a.calls, []);
+  assert.equal(router.diagnostics().waitingForMedia, 1);
+  a.readyState = 2;
+  await router.route("speaker", { waitForMedia: true });
+  assert.equal(a.sinkId, "speaker");
+  assert.equal(router.diagnostics().waitingForMedia, 0);
+});
 function media(original = "") {
   return {
     sinkId: original,

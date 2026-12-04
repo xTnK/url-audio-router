@@ -1,7 +1,7 @@
 /* global UARCore */
 "use strict";
 const CONFIG_KEY = "config";
-const FILES = ["core.js", "router.js", "content.js"];
+const FILES = ["core.js", "router.js", "input-access.js", "content.js"];
 let operations = Promise.resolve();
 function queue(operation) {
   const result = operations.then(operation);
