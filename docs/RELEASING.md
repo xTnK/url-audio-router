@@ -17,6 +17,8 @@ The workflow has read-only repository access for checks. Only the tag-publishing
 
 ## Obtain a permanently installable Firefox XPI
 
+The repository now includes a prepared listing and publisher: see [amo/README.md](../amo/README.md). Version 0.2.2 was submitted on December 6, 2026 and initially entered Mozilla's review queue. A receipt is not proof of signing or installation.
+
 1. Create a developer account at [addons.mozilla.org](https://addons.mozilla.org/developers/).
 2. Choose a **listed** add-on for an AMO store page, or **unlisted/self-distributed** if you want to distribute the signed file through GitHub.
 3. Submit the ZIP from `dist/`, using the stable add-on ID from the manifest. Complete Mozilla's metadata, permissions, and review requirements. The source uses no build transform; ship the readable files and provide the source repository if requested.

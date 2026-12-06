@@ -197,7 +197,7 @@
       return {
         kind: "unsupported",
         message:
-          "Firefox audio output selection is unavailable on this page. Use Firefox 140+ on HTTPS.",
+          "Firefox audio output selection is unavailable on this page. Use Firefox 142+ on HTTPS.",
         count,
       };
     if (selected.needsAuthorization)

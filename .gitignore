@@ -6,3 +6,6 @@ playwright-report/
 .env.*
 *.xpi
 *.log
+extension/.amo-upload-uuid
+extension/.web-extension-id
+amo/credentials*.json

@@ -13,7 +13,9 @@ For example: keep Windows and Firefox on your headphones, then send only `https:
 
 ## Try it in Firefox
 
-Requires **Firefox Desktop 140 or newer**. No Windows service or native companion is needed.
+Requires **Firefox Desktop 142 or newer**. No Windows service or native companion is needed.
+
+**Permanent installation:** version 0.2.2 has been submitted to Mozilla Add-ons and is awaiting review. The upload is not yet a signed installation. Once approved, install the signed XPI or use the store listing to keep the extension through browser/PC restarts. See [submission status and signing](amo/README.md). The instructions below load an unsigned temporary development copy.
 
 1. Download and extract the [latest release](https://github.com/xTnK/url-audio-router/releases), or clone this repository.
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.

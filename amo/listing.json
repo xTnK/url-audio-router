@@ -1,0 +1,16 @@
+{
+  "default_locale": "en-US",
+  "name": { "en-US": "URL Audio Router" },
+  "summary": {
+    "en-US": "Route website audio to your chosen speakers or headphones using URL rules."
+  },
+  "categories": { "firefox": ["other"] },
+  "homepage": { "en-US": "https://github.com/xTnK/url-audio-router" },
+  "support_url": { "en-US": "https://github.com/xTnK/url-audio-router/issues" },
+  "is_experimental": true,
+  "requires_payment": false,
+  "version": {
+    "license": "MIT",
+    "compatibility": { "firefox": { "min": "142.0", "max": "*" } }
+  }
+}

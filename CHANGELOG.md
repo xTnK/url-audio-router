@@ -2,6 +2,12 @@
 
 All versions below are experimental unsigned Firefox previews. See [installation](README.md#try-it-in-firefox) for temporary loading and [signing](docs/RELEASING.md) for permanent installation.
 
+## 0.2.2 — 2026-12-06
+
+- Submit the first listed Mozilla Add-ons version, with listing assets, privacy policy, and reviewer notes. The initial submission is awaiting Mozilla review.
+- Add process-only credential entry and a resumable submission/download helper; verify signed installer checksums.
+- Remove untested Android compatibility and require Firefox Desktop 142+ for the store package. Existing audio routing behavior is unchanged.
+
 ## 0.2.1 — 2026-12-04
 
 - Refresh persistent content-script dependencies after updates, even when allowed website patterns stay the same.
