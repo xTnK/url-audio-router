@@ -5,6 +5,7 @@ const { createHash } = require("node:crypto");
 const root = path.resolve(__dirname, "..");
 const directory = path.join(root, "dist", "amo");
 const selfDistributed = process.argv.includes("--unlisted");
+const statusOnly = process.argv.includes("--status-only");
 const channel = selfDistributed ? "unlisted" : "listed";
 const receiptPath = path.join(
   directory,
@@ -156,6 +157,8 @@ async function main() {
     return versions?.results?.find((item) => item.version === manifest.version);
   }
   let version = await findVersion();
+  if (!version && statusOnly)
+    throw new Error("This version has not been submitted; no upload was made.");
   if (!version) {
     receipt({ stage: "submitting", permanentInstallReady: false });
     await cmd.sign({
@@ -183,7 +186,7 @@ async function main() {
     versionId: version.id,
   };
   receipt({ ...status, stage: "submitted", permanentInstallReady: false });
-  if (!selfDistributed) {
+  if (!selfDistributed && !statusOnly) {
     const { version: ignoredVersion, ...listing } = metadata;
     await api("PATCH", `addon/${guid}/`, listing);
     const privacy = fs.readFileSync(path.join(root, "PRIVACY.md"), "utf8");
@@ -230,9 +233,12 @@ async function main() {
     }
   }
   console.log(
-    "Submitted through your Mozilla developer account. Checking approval status for up to one minute.",
+    statusOnly
+      ? "Checking the existing Mozilla submission; no upload or listing edits were made."
+      : "Submitted through your Mozilla developer account. Checking approval status for up to one minute.",
   );
-  for (let attempt = 0; attempt < 12; attempt++) {
+  const approvalChecks = statusOnly ? 1 : 12;
+  for (let attempt = 0; attempt < approvalChecks; attempt++) {
     version = await api("GET", `addon/${guid}/versions/${version.id}/`);
     if (version.file?.status === "public") {
       const download = new URL(version.file.url);
@@ -281,9 +287,11 @@ async function main() {
       ...status,
       stage: "awaiting-mozilla-review",
       fileStatus: version.file?.status || null,
+      mozillaSigned: version.file?.is_mozilla_signed_extension ?? null,
       permanentInstallReady: false,
     });
-    await new Promise((resolve) => setTimeout(resolve, 5000));
+    if (attempt + 1 < approvalChecks)
+      await new Promise((resolve) => setTimeout(resolve, 5000));
   }
   console.log(
     `Submission is awaiting Mozilla approval. Status: ${status.developerUrl}`,

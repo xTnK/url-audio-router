@@ -35,3 +35,5 @@ For the initial store version 0.2.2, the interim build is numbered **0.2.1.1**, 
 Version 0.2.2 was submitted on December 6, 2026: add-on ID **3155363**, version ID **6816005**. The initial response was **unreviewed**. Check the [developer dashboard](https://addons.mozilla.org/developers/addon/url-audio-router/versions/) for current status. The intended [store URL](https://addons.mozilla.org/firefox/addon/url-audio-router/) may remain unavailable until Mozilla publishes the listing.
 
 An interim unlisted version 0.2.1.1 was also submitted, version ID **6816015**, and initially returned **unreviewed**. Neither receipt alone proves that a signed XPI has been issued or that the extension is installed.
+
+Add `-StatusOnly` to the PowerShell command to inspect an existing submission without uploading a version or changing the listing. If already approved, this also downloads the checksum-verified signed installer. `-SelfDistributed -StatusOnly` checks the interim unlisted version. On the initial verification, Mozilla explicitly reported `mozillaSigned: false`; Firefox's installed extension registry also contained no copy of this add-on.

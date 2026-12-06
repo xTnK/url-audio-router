@@ -1,4 +1,4 @@
-param([switch]$SelfDistributed)
+param([switch]$SelfDistributed, [switch]$StatusOnly)
 $ErrorActionPreference = 'Stop'
 $projectDirectory = Split-Path -Parent $PSScriptRoot
 $receiptName = if ($SelfDistributed) { 'self-distributed-status.json' } else { 'submission-status.json' }
@@ -16,8 +16,10 @@ try {
     $env:WEB_EXT_API_KEY = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($issuerPointer)
     $env:WEB_EXT_API_SECRET = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($secretPointer)
     do {
-        if ($SelfDistributed) { & node scripts/submit-amo.cjs --unlisted }
-        else { & node scripts/submit-amo.cjs }
+        $publisherArguments = @('scripts/submit-amo.cjs')
+        if ($SelfDistributed) { $publisherArguments += '--unlisted' }
+        if ($StatusOnly) { $publisherArguments += '--status-only' }
+        & node @publisherArguments
         $submissionExit = $LASTEXITCODE
         if ($submissionExit -eq 0) { break }
         Write-Host ('The submission did not finish. Details are also saved in dist/amo/' + $receiptName + '.')
