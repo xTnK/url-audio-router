@@ -8,4 +8,4 @@ The shipped extension is plain JavaScript/HTML/CSS with no runtime dependencies 
 
 New routing behaviors should include regression tests for restoration and concurrent/asynchronous switches. Public-facing behavior must be documented, especially Firefox permission limitations.
 
-GitHub Actions runs the ordinary suite on Windows and Linux; native device tests remain optional and isolated because hosted runners do not have your Bluetooth hardware. Builds include a checksum file. Monthly Dependabot proposals cover development tools and Actions; review their checks and browser implications before merging. Keep release notes in `CHANGELOG.md` and `docs/releases/` aligned with the shipped behavior.
+Normal pushes and pull requests do not run automated GitHub checks. Run the ordinary suite locally before proposing changes; native device tests remain optional and isolated because they need suitable hardware. Builds include a checksum file. Monthly Dependabot proposals cover development tools and Actions; review their compatibility and browser implications before merging. Keep release notes in `CHANGELOG.md` and `docs/releases/` aligned with the shipped behavior.

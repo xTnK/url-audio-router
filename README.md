@@ -1,6 +1,5 @@
 # URL Audio Router
 
-[![Checks](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Get the Firefox add-on](https://img.shields.io/badge/Firefox-Install%20add--on-FF7139?logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/)
 
@@ -107,7 +106,7 @@ npm run test:ui
 npm run build
 ```
 
-Use `npm run check` to run the full unit/UI/lint/build suite. GitHub Actions runs it on both Windows and Linux. `npm run build` creates an unsigned ZIP and `SHA256SUMS.txt` in `dist/`. Only `extension/` is packaged: tests, screenshots, dependencies, and repository files are excluded. See [release automation](docs/RELEASING.md).
+Use `npm run check` locally to run the full unit/UI/lint/build suite. Normal pushes and pull requests do not trigger automated checks. `npm run build` creates an unsigned ZIP and `SHA256SUMS.txt` in `dist/`. Only `extension/` is packaged: tests, screenshots, dependencies, and repository files are excluded. GitHub Actions packages development releases only for version tags or a manual run; see [release automation](docs/RELEASING.md).
 
 `npm start` launches a disposable development Firefox profile on Windows at the standard install path. On other systems or with a different Firefox binary:
 

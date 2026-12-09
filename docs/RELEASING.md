@@ -9,11 +9,11 @@ The GitHub release ZIP is an **unsigned development package**. Publishing source
 3. Run `npm run test:firefox` in a compatible environment. Test YouTube and your real output hardware manually, including disconnection/reconnection and Firefox restart.
 4. Confirm `PRIVACY.md` and the add-on's `data_collection_permissions` accurately describe behavior.
 5. Add user-facing notes in `docs/releases/vVERSION.md` and update `CHANGELOG.md`.
-6. Tag the reviewed commit (`v0.2.1`, for example) and push the tag. GitHub Actions runs unit/UI/lint/build checks on Windows and Linux. Once both pass, the tag job verifies that the manifest version matches the tag and publishes an **unsigned prerelease** with the Linux-built ZIP and `SHA256SUMS.txt`. It uses the checked-in notes when present and generated notes otherwise. Branch pushes and pull requests never publish releases.
+6. Tag the reviewed commit (`v0.2.2`, for example) and push the tag. The **Build development package** workflow installs development dependencies, builds the ZIP, verifies its checksum, and verifies that the manifest version matches the tag before publishing an **unsigned prerelease** with `SHA256SUMS.txt`. It uses the checked-in notes when present and generated notes otherwise. Branch pushes and pull requests trigger no automated checks or releases. A manual workflow run builds an artifact without publishing a release.
 
-Every build creates `dist/url_audio_router-VERSION.zip` and a SHA-256 checksum file. CI uploads separate Windows and Linux artifacts; only the Linux package is published. ZIP timestamps can differ between builds, so compare downloads against the checksum attached to that same release. Downloads are not Mozilla-signed.
+Every build creates `dist/url_audio_router-VERSION.zip` and a SHA-256 checksum file. The packaging workflow runs on Linux and publishes the same package it built, without downloading an intermediate artifact. ZIP timestamps can differ between builds, so compare downloads against the checksum attached to that same release. Downloads are not Mozilla-signed.
 
-The workflow has read-only repository access for checks. Only the tag-publishing job receives contents-write permission. Never add signing credentials or a personal access token to run ordinary checks; GitHub's scoped workflow token publishes the unsigned preview.
+The packaging job receives contents-write permission so tagged runs can publish a release through GitHub's scoped workflow token. Never add signing credentials or a personal access token for this workflow. Unit/UI/lint checks remain available locally through `npm run check` and should be run before tagging a release.
 
 ## Obtain a permanently installable Firefox XPI
 
