@@ -1,10 +1,10 @@
 # Changelog
 
-All versions below are experimental unsigned Firefox previews. See [installation](README.md#try-it-in-firefox) for temporary loading and [signing](docs/RELEASING.md) for permanent installation.
+Install the Mozilla-signed extension from [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/). GitHub release ZIPs remain unsigned development packages. See [installation](README.md#try-it-in-firefox) and [signing](docs/RELEASING.md).
 
 ## 0.2.2 — 2026-12-06
 
-- Submit the first listed Mozilla Add-ons version, with listing assets, privacy policy, and reviewer notes. The initial submission is awaiting Mozilla review.
+- Submit the first listed Mozilla Add-ons version, with listing assets, privacy policy, and reviewer notes. Initially awaiting review; verified public on Firefox Add-ons on December 9, 2026.
 - Add process-only credential entry and a resumable submission/download helper; verify signed installer checksums.
 - Remove untested Android compatibility and require Firefox Desktop 142+ for the store package. Existing audio routing behavior is unchanged.
 

@@ -45,7 +45,7 @@ For a local checkout, update the source and click **Reload** beside URL Audio Ro
 
 Export rules before replacing or removing a temporary installation. Exports preserve rules and output labels, but exclude hardware selections and leave the microphone workaround off when imported. Reauthorize devices and opt in again after restoring a backup.
 
-A temporary installation unloads when Firefox closes. The GitHub ZIP is unsigned; a permanent standard-Firefox installation requires a Mozilla-signed XPI. See [releasing and signing](RELEASING.md).
+A temporary installation unloads when Firefox closes. For everyday use, [install URL Audio Router from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/) to keep it through browser and PC restarts. GitHub ZIPs remain unsigned development packages. See [releasing and signing](RELEASING.md).
 
 ## Unsupported players
 

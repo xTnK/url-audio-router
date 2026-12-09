@@ -2,6 +2,8 @@
 
 The extension is submitted as a **listed Firefox Desktop add-on**. Mozilla approval, a signed installer, and installation into Firefox are separate steps. A successful upload alone does not make the extension permanent.
 
+**Published:** version 0.2.2 is now public on [Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/), verified December 9, 2026. Install from that listing for permanent use and Firefox-managed updates. The initial review receipts below are historical.
+
 ## Prepare
 
 Run `npm run check`, then `npm run prepare:amo`. The latter writes the unsigned ZIP/checksum and `dist/amo/metadata.json`, a 128px icon, two screenshots, privacy policy, and reviewer notes. Screenshots render the actual options UI using fictional settings and mock browser permissions. Credentials and personal Firefox data are not included.
@@ -32,7 +34,7 @@ For the initial store version 0.2.2, the interim build is numbered **0.2.1.1**, 
 
 ## Initial submission receipt
 
-Version 0.2.2 was submitted on December 6, 2026: add-on ID **3155363**, version ID **6816005**. The initial response was **unreviewed**. Check the [developer dashboard](https://addons.mozilla.org/developers/addon/url-audio-router/versions/) for current status. The intended [store URL](https://addons.mozilla.org/firefox/addon/url-audio-router/) may remain unavailable until Mozilla publishes the listing.
+Version 0.2.2 was submitted on December 6, 2026: add-on ID **3155363**, version ID **6816005**. The initial response was **unreviewed**; the version is now public at the [store URL](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/). Check the [developer dashboard](https://addons.mozilla.org/developers/addon/url-audio-router/versions/) for future submission status.
 
 An interim unlisted version 0.2.1.1 was also submitted, version ID **6816015**, and initially returned **unreviewed**. Neither receipt alone proves that a signed XPI has been issued or that the extension is installed.
 

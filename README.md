@@ -2,29 +2,28 @@
 
 [![Checks](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml/badge.svg?branch=main)](https://github.com/xTnK/url-audio-router/actions/workflows/check.yml)
 [![MIT license](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+[![Get the Firefox add-on](https://img.shields.io/badge/Firefox-Install%20add--on-FF7139?logo=firefoxbrowser&logoColor=white)](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/)
 
 Send website audio to the right speakers or headphones using ordered URL rules. A small, open-source Firefox extension with no runtime dependencies, accounts, or analytics. Microphone access is off by default; an explicit per-rule workaround can enable click-free routing.
 
 For example: keep Windows and Firefox on your headphones, then send only `https://*.youtube.com/*` to your Bluetooth speaker. Spotify's separate Windows routing is unaffected.
 
-**Status: experimental.** Automated checks cover routing behavior, the editor, and a real Firefox integration. Physical Bluetooth switching and individual websites still need testing on your hardware. This is not yet a Mozilla-signed add-on.
+**Status: experimental, published on Firefox Add-ons.** Automated checks cover routing behavior, the editor, and a real Firefox integration. Physical Bluetooth switching and individual websites still need testing on your hardware.
 
-[Downloads](https://github.com/xTnK/url-audio-router/releases) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changes](CHANGELOG.md) · [Report a problem](https://github.com/xTnK/url-audio-router/issues/new?template=bug_report.yml)
+[Install for Firefox](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/) · [Development releases](https://github.com/xTnK/url-audio-router/releases) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [Changes](CHANGELOG.md) · [Report a problem](https://github.com/xTnK/url-audio-router/issues/new?template=bug_report.yml)
 
 ## Try it in Firefox
 
 Requires **Firefox Desktop 142 or newer**. No Windows service or native companion is needed.
 
-**Permanent installation:** version 0.2.2 has been submitted to Mozilla Add-ons and is awaiting review. The upload is not yet a signed installation. Once approved, install the signed XPI or use the store listing to keep the extension through browser/PC restarts. See [submission status and signing](amo/README.md). The instructions below load an unsigned temporary development copy.
+1. Open [URL Audio Router on Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/) and click **Add to Firefox**. This installs the Mozilla-signed extension permanently, including across browser and PC restarts; Firefox handles store updates.
+2. Open the extension's toolbar menu and choose **Manage rules**. If the icon is hidden, find it under Firefox's Extensions puzzle-piece menu and pin it.
+3. Add an output name, such as **Living room speaker**. This is a label; it is not yet assigned to a physical device. It will show **Awaiting device selection**.
+4. Add a rule: name **YouTube**, pattern `https://*.youtube.com/*`, output **Living room speaker**. Click **Save rule & allow website**, and grant Firefox's website-access request.
+5. Open or reload YouTube. Return to Manage rules and click **Select real device** beside your rule. It takes you to the matching open website and shows the picker panel. Alternatively, click the extension icon on YouTube → **Choose output on this site**.
+6. Click **Choose device in Firefox** in the panel on the page. Select your speaker in Firefox's native dialog, using its remember option if offered.
 
-1. Download and extract the [latest release](https://github.com/xTnK/url-audio-router/releases), or clone this repository.
-2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Click **Load Temporary Add-on…** and select `extension/manifest.json` in the repository (or `manifest.json` in an extracted extension package).
-4. Open the extension's toolbar menu and choose **Manage rules**. If the icon is hidden, find it under Firefox's Extensions puzzle-piece menu and pin it.
-5. Add an output name, such as **Living room speaker**. This is a label; it is not yet assigned to a physical device. It will show **Awaiting device selection**.
-6. Add a rule: name **YouTube**, pattern `https://*.youtube.com/*`, output **Living room speaker**. Click **Save rule & allow website**, and grant Firefox's website-access request.
-7. Open or reload YouTube. Return to Manage rules and click **Select real device** beside your rule. It takes you to the matching open website and shows the picker panel. Alternatively, click the extension icon on YouTube → **Choose output on this site**.
-8. Click **Choose device in Firefox** in the panel on the page. Select your speaker in Firefox's native dialog, using its remember option if offered.
+Switching from a temporary development install? Export your rules before removing it, then install from the store and import the backup if needed. Exports exclude device selections and reset the optional microphone workaround to off; select your real speaker and enable the option again after importing.
 
 The extension saves the selected device for that website and reapplies it to matching media. Leave Firefox's Windows output on your usual device so unmatched sites such as X continue to use it.
 
@@ -47,7 +46,7 @@ If **Choose device in Firefox** appears to wait without showing a dialog, check 
 
 Typing **SONOS** does not discover or connect a speaker. Connect the speaker to this PC first and confirm it is available under **Windows Settings → System → Sound → Output**. Then select it in Firefox's device picker. A Sonos speaker available only through Spotify's direct-control device menu is a different connection method; this extension cannot cast browser audio to it over that connection. The editor shows saved hardware selections separately from the label you typed; a saved selection does not prove the device is currently connected.
 
-**A temporary add-on unloads when Firefox closes.** Use **Export rules** before removing or reloading a temporary installation; development reloads can reset temporary-extension storage. For a permanent installation in standard Firefox, obtain a Mozilla-signed XPI. A public GitHub repository or unsigned ZIP alone does not provide a permanent Firefox installation. See [docs/RELEASING.md](docs/RELEASING.md).
+For temporary development loading, see [Development](#development). GitHub ZIPs are unsigned development packages; use the [Firefox store](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/) for permanent installation.
 
 ## Rules
 
@@ -96,6 +95,8 @@ See [PRIVACY.md](PRIVACY.md) for the policy suitable for an add-on listing.
 ## Development
 
 Node.js 20.19+ and npm are required for development; loading the source extension itself needs neither.
+
+To load a local source checkout, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on…**, and select `extension/manifest.json` (or `manifest.json` from an extracted development ZIP). Temporary add-ons unload when Firefox closes. Export rules before removing or reloading one, since temporary-extension storage can reset. Use the store installation above for everyday use.
 
 ```sh
 npm ci

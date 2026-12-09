@@ -17,7 +17,7 @@ The workflow has read-only repository access for checks. Only the tag-publishing
 
 ## Obtain a permanently installable Firefox XPI
 
-The repository now includes a prepared listing and publisher: see [amo/README.md](../amo/README.md). Version 0.2.2 was submitted on December 6, 2026 and initially entered Mozilla's review queue. A receipt is not proof of signing or installation.
+For everyday use, [install the published extension from Firefox Add-ons](https://addons.mozilla.org/en-US/firefox/addon/url-audio-router/). The repository includes a prepared listing and publisher for maintainers: see [amo/README.md](../amo/README.md). Version 0.2.2 was submitted on December 6, 2026 and verified public on December 9, 2026.
 
 1. Create a developer account at [addons.mozilla.org](https://addons.mozilla.org/developers/).
 2. Choose a **listed** add-on for an AMO store page, or **unlisted/self-distributed** if you want to distribute the signed file through GitHub.
