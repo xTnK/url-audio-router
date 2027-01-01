@@ -16,9 +16,9 @@
     "submit:amo": "node scripts/submit-amo.cjs"
   },
   "devDependencies": {
-    "@playwright/test": "1.65.2",
-    "selenium-webdriver": "4.27.0",
-    "web-ext": "10.8.0"
+    "@playwright/test": "1.66.1",
+    "selenium-webdriver": "4.55.0",
+    "web-ext": "10.10.0"
   },
   "engines": {
     "node": ">=20.19"
